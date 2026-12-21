@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/sametbrr/codeagent-sync/internal/platform"
 )
 
 func TestCatalogFlow(t *testing.T) {
@@ -147,5 +148,29 @@ func TestCatalogSync(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(b.home, path)); !os.IsNotExist(err) {
 			t.Fatal(path)
 		}
+	}
+}
+
+func TestGatewayInventory(t *testing.T) {
+	m := newCLIMachine(t)
+	d := platform.ResolveDirs(m.home, func(string) string { return "" })
+	exe := "codeagent-sync"
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	m.write(exe, "fixture")
+	path := filepath.Join(m.home, exe)
+	if err := os.Chmod(path, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", m.home)
+	m.write(".codeagent-sync/gateway.local.json", `{"mcpServers":{"demo":{"command":"`+exe+`"},"missing":{"command":"no-such-command"},"remote":{"url":"https://example.test"}}}`)
+	if len(gatewayPrograms(d)) != 0 {
+		t.Fatal("unconnected gateway")
+	}
+	m.write(".codex/config.toml", "[mcp_servers.codeagent-gateway]\ncommand='codeagent-sync'\nargs=['gateway']\n")
+	got := gatewayPrograms(d)
+	if len(got) != 2 || !got[0].Found || got[1].Found || got[0].For[0] != "gateway:demo" {
+		t.Fatalf("%+v", got)
 	}
 }

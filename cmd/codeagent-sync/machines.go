@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os/exec"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -38,6 +41,15 @@ func recordMachine(ctx context.Context, dirs platform.Dirs, force bool) (invento
 func missingHere(ctx context.Context, dirs platform.Dirs) (inventory.Machine, []inventory.Machine, []inventory.Missing) {
 	here, _ := recordMachine(ctx, dirs, true)
 	all, _ := inventory.Load(dirs.State)
+	// Gateway membership stays local and never enters the synced machine file.
+	if here.Name != "" {
+		here.Programs = append(here.Programs, gatewayPrograms(dirs)...)
+		for i := range all {
+			if all[i].Name == here.Name {
+				all[i] = here
+			}
+		}
+	}
 	return here, all, inventory.Compare(here, all)
 }
 
@@ -116,8 +128,20 @@ lacks that another one has. Every machine keeps its own file in
 
 // machineFindings reports for doctor what this machine lacks.
 func machineFindings(ctx context.Context, dirs platform.Dirs) []finding {
-	_, _, missing := missingHere(ctx, dirs)
+	here, _, missing := missingHere(ctx, dirs)
 	var out []finding
+	for _, p := range here.Programs {
+		for _, route := range p.For {
+			if !strings.HasPrefix(route, "gateway:") {
+				continue
+			}
+			state, msg := "ok", "command found via gateway"
+			if !p.Found {
+				state, msg = "warn", "gateway command unavailable"
+			}
+			out = append(out, finding{"gateway", state, strings.TrimPrefix(route, "gateway:") + ": " + msg + " (" + p.Name + ")"})
+		}
+	}
 	for _, m := range missing {
 		if m.Here != "" {
 			out = append(out, finding{"machines", "ok", fmt.Sprintf("%s is %s here, %s on %s", m.Name, m.Here, m.Version, m.On)})
@@ -125,5 +149,46 @@ func machineFindings(ctx context.Context, dirs platform.Dirs) []finding {
 		}
 		out = append(out, finding{"machines", "warn", fmt.Sprintf("%s is on %s but not here: %s", m.Name, m.On, installHint(m))})
 	}
+	return out
+}
+
+// gatewayPrograms checks executable availability without starting arbitrary
+// server commands or copying their arguments and credentials to inventory.
+func gatewayPrograms(d platform.Dirs) []inventory.Program {
+	configs := agents(d)
+	linked := false
+	for _, agent := range []string{"claude", "codex", "antigravity", "grok"} {
+		_, servers, err := configs[agent].read()
+		if err != nil {
+			continue
+		}
+		s := servers["codeagent-gateway"]
+		cmd, _ := s["command"].(string)
+		args, _ := s["args"].([]any)
+		if s["disabled"] == true || s["enabled"] == false || len(args) != 1 || args[0] != "gateway" || strings.TrimSuffix(filepath.Base(cmd), ".exe") != "codeagent-sync" {
+			continue
+		}
+		if _, err := exec.LookPath(cmd); err == nil {
+			linked = true
+			break
+		}
+	}
+	if !linked {
+		return nil
+	}
+	_, servers, err := configs["hub"].read()
+	if err != nil {
+		return nil
+	}
+	var out []inventory.Program
+	for name, s := range servers {
+		cmd, _ := s["command"].(string)
+		if cmd == "" {
+			continue
+		}
+		path, err := exec.LookPath(cmd)
+		out = append(out, inventory.Program{Name: filepath.Base(cmd), Path: path, Found: err == nil, For: []string{"gateway:" + name}})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].For[0] < out[j].For[0] })
 	return out
 }
