@@ -43,6 +43,8 @@ type Root struct {
 
 // Root names.
 const (
+	Antigravity = "antigravity"  // ~/.gemini/config
+	Grok        = "grok"         // ~/.grok
 	Claude      = "claude"       // ~/.claude
 	ClaudeState = "claude-state" // the directory holding .claude.json
 	Codex       = "codex"        // ~/.codex
@@ -88,6 +90,8 @@ func IsLitter(name string) bool {
 
 // Roots returns the roots for a machine's directories.
 func Roots(d platform.Dirs) []Root {
+	pluginExcludes := append([]string{"plugins/cache/**", "plugins/marketplaces/**", "plugins/data/**", "plugins/**/.git/**", "plugins/**/node_modules/**", "plugins/**/.env*", "plugins/**/auth.json", "plugins/**/credentials.json", "plugins/**/*.pem", "plugins/**/*.key"}, CommonExclude...)
+
 	return []Root{
 		{
 			Name: Claude,
@@ -128,10 +132,22 @@ func Roots(d platform.Dirs) []Root {
 			Needs:      Codex,
 		},
 		{
+			Name: Antigravity, Dir: filepath.Join(d.Home, ".gemini", "config"), Needs: Antigravity,
+			Include:    []string{"AGENTS.md", "GEMINI.md", "rules/*.md", "skills/**", "hooks.json", "plugins/*/**", "mcp_config.json"},
+			Exclude:    pluginExcludes,
+			Structured: map[string]string{"hooks.json": structured.JSONKeys, "mcp_config.json": structured.ClaudeMCP},
+		},
+		{
+			Name: Grok, Dir: filepath.Join(d.Home, ".grok"), Needs: Grok,
+			Include:    []string{"AGENTS.md", "rules/*.md", "skills/**", "hooks/**", "plugins/*/**", "config.toml"},
+			Exclude:    pluginExcludes,
+			Structured: map[string]string{"config.toml": structured.GrokMCP},
+		},
+		{
 			Name:    Agents,
 			Dir:     d.Agents,
-			Include: []string{"skills/**"},
-			Exclude: CommonExclude,
+			Include: []string{"skills/**", "plugins/*/**"},
+			Exclude: pluginExcludes,
 		},
 		{
 			Name:    Home,

@@ -80,7 +80,7 @@ func SaveRules(stateDir, name string, r Rules) error {
 		return err
 	}
 	header := "# What codeagent-sync syncs besides (include) or leaves out of (exclude) its defaults.\n" +
-		"# Patterns are <root>/<glob>; roots: claude, codex, agents, claude-state, home, codeagent.\n" +
+		"# Patterns are <root>/<glob>; roots: claude, codex, antigravity, grok, agents, claude-state, home, codeagent.\n" +
 		"# An exclude can name settings items after #: claude/settings.json#permissions\n"
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
@@ -102,7 +102,7 @@ func CheckRule(pattern string, include bool, roots []Root) error {
 	}
 	r, known := Find(roots, root)
 	if !known {
-		return fmt.Errorf("%q: no root %q (claude, codex, agents, claude-state, home, codeagent)", pattern, root)
+		return fmt.Errorf("%q: no root %q (claude, codex, antigravity, grok, agents, claude-state, home, codeagent)", pattern, root)
 	}
 	if strings.HasPrefix(rel, "/") || rel == ".." || strings.HasPrefix(rel, "../") || strings.Contains(rel, "/../") {
 		return fmt.Errorf("%q leaves its root", pattern)

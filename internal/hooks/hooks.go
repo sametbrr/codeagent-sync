@@ -22,8 +22,10 @@ import (
 type Tool string
 
 const (
-	Claude Tool = "claude" // settings.json: the program and its arguments apart
-	Codex  Tool = "codex"  // hooks.json: a shell command, and one for Windows
+	Antigravity Tool = "antigravity"
+	Grok        Tool = "grok"
+	Claude      Tool = "claude" // settings.json: the program and its arguments apart
+	Codex       Tool = "codex"  // hooks.json: a shell command, and one for Windows
 )
 
 // Hook is one of codeagent-sync's hooks.
@@ -138,7 +140,13 @@ func Install(file []byte, tool Tool, p Program) ([]byte, error) {
 			return nil, err
 		}
 		for _, h := range Ours {
-			g, err := encode(h.group(tool, p))
+			g0 := h.group(tool, p)
+			if tool == Antigravity || tool == Grok {
+				g0.Matcher = ""
+				g0.Hooks[0].CommandWindows = ""
+				g0.Hooks[0].Async = false
+			}
+			g, err := encode(g0)
 			if err != nil {
 				return nil, err
 			}

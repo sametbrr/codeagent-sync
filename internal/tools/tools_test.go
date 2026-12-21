@@ -136,3 +136,24 @@ func TestRootsFollowConfigDirOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestAdditionalAgentRoots(t *testing.T) {
+	roots := testRoots()
+	for _, tc := range []struct{ name, dir, file, rule string }{
+		{Antigravity, ".gemini/config", "mcp_config.json", "rules/example.md"},
+		{Grok, ".grok", "config.toml", "hooks/example.sh"},
+	} {
+		r, ok := Find(roots, tc.name)
+		if !ok || r.Dir != filepath.Join(filepath.FromSlash("/home/ad"), tc.dir) || r.Format(tc.file) == "" || !r.Includes(tc.file) || !r.Includes(tc.rule) || !r.Includes("skills/demo/SKILL.md") {
+			t.Fatalf("bad root: %+v", r)
+		}
+		for _, file := range []string{"auth.json", "config.json", "sessions/a", "plugins/cache/a", "projects/a"} {
+			if r.Includes(file) {
+				t.Errorf("%s includes %s", r.Name, file)
+			}
+		}
+		if _, ok := Find(Active(roots, func(string) bool { return false }), r.Name); ok {
+			t.Fatal("missing tool active", r.Name)
+		}
+	}
+}

@@ -15,7 +15,11 @@ import (
 // Parts that belong to one machine are left out: trusted projects, approved
 // hooks, approved MCP tools, the Desktop app's state, and the update
 // bookkeeping of plugin marketplaces.
-type codexConfig struct{}
+type codexConfig struct{ mcpOnly bool }
+
+func (f codexConfig) localOnly(path []string) bool {
+	return excludedPath(path) || (f.mcpOnly && (len(path) == 0 || path[0] != "mcp_servers"))
+}
 
 // tomlItem is a top-level key, a [table] or a run of [[array]] tables, with
 // the comments above it.
@@ -212,14 +216,14 @@ func tomlValue(text []byte) (string, error) {
 	return string(out), err
 }
 
-func (codexConfig) Project(file []byte) ([]Item, error) {
+func (f codexConfig) Project(file []byte) ([]Item, error) {
 	all, err := splitTOML(file)
 	if err != nil {
 		return nil, err
 	}
 	var items []Item
 	for _, it := range all {
-		if excludedPath(it.path) {
+		if f.localOnly(it.path) {
 			continue
 		}
 		text := it.projectedText()
@@ -246,7 +250,7 @@ func (codexConfig) Render(items []Item) []byte {
 
 func (f codexConfig) Parse(synced []byte) ([]Item, error) { return f.Project(synced) }
 
-func (codexConfig) Apply(file []byte, synced []Item, keep map[string]bool) ([]byte, error) {
+func (f codexConfig) Apply(file []byte, synced []Item, keep map[string]bool) ([]byte, error) {
 	local, err := splitTOML(file)
 	if err != nil {
 		return nil, err
@@ -267,7 +271,7 @@ func (codexConfig) Apply(file []byte, synced []Item, keep map[string]bool) ([]by
 	for _, it := range local {
 		seen[it.name] = true
 		switch s := byName[it.name]; {
-		case excludedPath(it.path), keep[it.name]:
+		case f.localOnly(it.path), keep[it.name]:
 			add(it.table, it.text, false)
 		case s == nil:
 			// deleted on another machine

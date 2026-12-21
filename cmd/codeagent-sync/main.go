@@ -58,6 +58,9 @@ func (a *app) rootCmd() *cobra.Command {
 		Long: `codeagent-sync keeps the configuration of Claude Code and Codex —
 instructions, settings, skills, agents, hooks, MCP servers and plugin lists —
 the same on every machine, and helps share what works in both tools.
+It also syncs global rules, skills and MCP servers for Antigravity and
+Grok Build Terminal, including hooks and local plugins. Use scan --all
+to inspect all agents and share --from hub --to all to distribute items.
 Everything is encrypted before it leaves the machine.
 
 Start with: codeagent-sync init`,
@@ -83,6 +86,7 @@ Start with: codeagent-sync init`,
 		a.conflictsCmd(),
 		a.undoCmd(),
 		a.scanCmd(),
+		a.gatewayCmd(),
 		a.shareCmd(),
 		a.unshareCmd(),
 		a.markCmd(),

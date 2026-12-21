@@ -41,7 +41,11 @@ type hookFile struct {
 }
 
 func hookFiles(d platform.Dirs) []hookFile {
+	ag := filepath.Join(d.Home, ".gemini", "config")
+	gr := filepath.Join(d.Home, ".grok")
 	return []hookFile{
+		{hooks.Antigravity, "Antigravity", filepath.Join(ag, "hooks.json"), ag},
+		{hooks.Grok, "Grok", filepath.Join(gr, "hooks", "codeagent-sync.json"), gr},
 		{hooks.Claude, "Claude Code", filepath.Join(d.Claude, "settings.json"), d.Claude},
 		{hooks.Codex, "Codex", filepath.Join(d.Codex, "hooks.json"), d.Codex},
 	}
@@ -55,8 +59,8 @@ func (h hookFile) installed() bool {
 func (a *app) autoCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "auto",
-		Short: "Sync automatically, through hooks in Claude Code and Codex",
-		Long: `Sync automatically: hooks in Claude Code and Codex sync in the background
+		Short: "Sync automatically, through hooks in installed agents",
+		Long: `Sync automatically: hooks in installed agents trigger sync
 when a session starts and after every answer, and pass what you should hear
 about (a conflict, something new that could be shared) to the agent with
 your next message.
@@ -195,7 +199,7 @@ func (a *app) autoEnable(ctx context.Context) error {
 		return err
 	}
 	if len(tools) == 0 {
-		return errors.New("neither Claude Code nor Codex is installed here")
+		return errors.New("no supported agent directory found")
 	}
 	if len(changed) == 0 {
 		a.success("Automatic sync is already on for %s.", strings.Join(tools, " and "))

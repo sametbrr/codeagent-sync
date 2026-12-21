@@ -47,6 +47,7 @@ type Format interface {
 // Format names used by the roots.
 const (
 	JSONKeys    = "json-keys"    // every top-level key of a JSON object (settings.json)
+	GrokMCP     = "grok-mcp"     // MCP tables only
 	ClaudeMCP   = "claude-mcp"   // the mcpServers of .claude.json
 	CodexConfig = "codex-config" // Codex's config.toml
 	Decisions   = "decisions"    // codeagent-sync's registry.yaml
@@ -57,6 +58,8 @@ func Get(name string) (Format, bool) {
 	switch name {
 	case JSONKeys:
 		return jsonKeys{}, true
+	case GrokMCP:
+		return codexConfig{mcpOnly: true}, true
 	case ClaudeMCP:
 		return claudeMCP{}, true
 	case CodexConfig:

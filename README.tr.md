@@ -7,7 +7,7 @@
 
 # codeagent-sync
 
-Claude Code ve Codex yapılandırmasını — talimatlar, ayarlar, skill'ler, agent'lar, kancalar, MCP sunucuları ve plugin listeleri — her makinede aynı tutar, uçtan uca şifreli.
+Claude Code, Codex, Antigravity ve Grok Build yapılandırmasını — talimatlar, ayarlar, skill'ler, agent'lar, kancalar, MCP sunucuları ve plugin listeleri — her makinede aynı tutar, uçtan uca şifreli.
 
 > 🇬🇧 For English see [README.md](README.md)
 
@@ -210,10 +210,29 @@ Claude Code, Codex ve MCP sunucularının başlattığı programların her makin
 | `~/.claude` | `CLAUDE.md`, `settings.json`, `agents/`, `commands/`, `hooks/`, `skills/`, `look-again/`, `statusline.sh`, plugin listeleri |
 | `~/.claude.json` | yalnız `mcpServers` |
 | `~/.codex` | `AGENTS.md`, `config.toml`, `hooks.json`, `agents/` |
+| `~/.gemini/config` | [Antigravity](https://antigravity.google/docs/rules/) — `AGENTS.md`, `GEMINI.md`, `rules/*.md`, [skills/](https://antigravity.google/docs/skills/), [mcp_config.json → mcpServers](https://antigravity.google/docs/mcp/) |
+| `~/.grok` | [Grok Build Terminal](https://docs.grok.com/build/features/project-rules) — `AGENTS.md`, `rules/*.md`, [skills/, hooks/](https://docs.grok.com/build/features/skills-plugins-marketplaces), `config.toml → mcp_servers` |
 | `~/.agents/skills` | iki aracın da okuduğu skill'ler |
 | `~/skills-lock.json` | `npx skills` kilit dosyası |
 | `~/.codeagent-sync` | `registry.yaml` (paylaşım kararları), `sync.yaml` (kurallar), `machines/` (envanterler) |
 | her proje | `.mcp.json`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json`, `.claude/agents/`, `.claude/commands/`, `.claude/skills/`, `.codex/config.toml`, `.codex/agents/` — git'in takip ettiği dosyalar hariç |
+
+### Merkezi yönetim
+
+`scan --all` dört aracın ve merkezin kayıtlarını değerleri göstermeden listeler. Kaynak ve hedef adları `claude`, `codex`, `antigravity`, `grok` ve `hub`. Aşağıdaki örneklerde isimleri kendi kayıtlarınla değiştir.
+
+```sh
+codeagent-sync scan --all
+codeagent-sync share mcp:demo --from claude --to hub
+codeagent-sync share mcp:codeagent-gateway --from hub --to all
+codeagent-sync share skill:example --from hub --to all
+codeagent-sync share plugin:example --from hub --to all
+codeagent-sync gateway remove demo
+```
+
+- Gateway izin listesi yalnızca bu makinede `~/.codeagent-sync/gateway.local.json` içinde tutulur. Bağlanan her istemci listedeki tüm araçları çağırabilir. `servers` isimleri listeler. `dispatch` yalnızca `server` ile araçları keşfeder, `tool` ve `arguments` ile çalıştırır. Her istek yeni bir stdio veya Streamable HTTP oturumu açar. Oturum gerektiren servisleri ve OAuth girişlerini doğrudan kullan. Mevcut doğrudan kayıtlar korunur. Gateway eklemek bunların başlattığı süreçleri durdurmaz.
+- Ortak skill dizini `~/.agents/skills`. Antigravity ve Codex burayı okur. Claude ve Grok için bağlantı oluşturulur. `~/.agents/plugins/<isim>/plugin.json` taşıyan uyumlu paketler Grok ve Antigravity dizinlerine bağlanır. Claude ve Codex mağazaları için mevcut `share` akışını kullan. Mağaza önbellekleri dönüştürülmez.
+- `auto enable` kurulu araçlara [Antigravity](https://antigravity.google/docs/hooks/) ve [Grok](https://docs.grok.com/build/features/hooks) dahil tetikleyiciler ekler. Yerel plugin dizinleri ve hook dosyaları senkronize edilir. Kod, betik ve MCP tanımları gizli değerler içerebilir. Paylaşmadan önce kontrol et. Her hedef ayrı yedeklenir. Çakışan kayıtlar korunur. Son değişikliği geri almak için `undo` kullan.
 
 Projeler, Claude Code ile Codex'in proje olarak listelediği dizinlerdir. Yollarıyla değil git remote'larıyla tanınırlar; bu yüzden bir projenin ayarları, başka makinede nerede klonlanmış olursa olsun aynı projeye ulaşır. Bir repo `origin` adresiyle tanınır (https ve ssh biçimleri aynı sayılır), birkaç repo barındıran düz bir dizin ise o repoların remote'larıyla. Worktree'ler, remote'u olmayan repolar ve aynı projeye denk gelen iki dizin senkronlanmaz; bulunan projeleri `codeagent-sync paths` listeler.
 

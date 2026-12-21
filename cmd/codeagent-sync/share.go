@@ -70,11 +70,13 @@ type scanReport struct {
 }
 
 func (a *app) scanCmd() *cobra.Command {
-	var yes, deep bool
+	var yes, deep, all bool
 	cmd := &cobra.Command{
 		Use:   "scan",
 		Short: "Find skills, MCP servers and plugin marketplaces only one tool has, and offer to share them",
-		Long: `Find skills, MCP servers and plugin marketplaces that Claude Code or Codex has
+		Long: `Use --all for a read-only inventory of all agents and the hub.
+
+Find skills, MCP servers and plugin marketplaces that Claude Code or Codex has
 and the other does not, and judge whether they work in the other tool too.
 
 What depends on its tool (or exists as one version per tool) is recorded as
@@ -82,6 +84,9 @@ such once. Everything else is offered: share it now, not now, or keep it
 with its tool for good. Decisions sync to your other machines.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if all {
+				return a.catalog()
+			}
 			s, err := a.sharing()
 			if err != nil {
 				return err
@@ -124,6 +129,7 @@ with its tool for good. Decisions sync to your other machines.`,
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "share everything that can be shared, without asking")
+	cmd.Flags().BoolVar(&all, "all", false, "list all four agents and the central catalog without changes")
 	cmd.Flags().BoolVar(&deep, "deep", false, "also ask the other tool's CLI for a second opinion on each skill")
 	return cmd
 }
@@ -204,6 +210,12 @@ func (a *app) offer(cmd *cobra.Command, s *sharing, report scanReport, yes, deep
 
 // toolName names a tool given as claude or codex.
 func toolName(tool string) string {
+	if tool == "antigravity" {
+		return "Antigravity"
+	}
+	if tool == "grok" {
+		return "Grok"
+	}
 	if tool == "codex" {
 		return "Codex"
 	}
@@ -246,6 +258,7 @@ func (a *app) describe(c compat.Candidate) {
 }
 
 func (a *app) shareCmd() *cobra.Command {
+	var from, to string
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "share <name>",
@@ -253,6 +266,9 @@ func (a *app) shareCmd() *cobra.Command {
 		Long:  "Share a skill, MCP server or plugin marketplace with the other tool. Use skill:NAME, mcp:NAME or plugin:NAME when a name is ambiguous.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if from != "" || to != "" {
+				return a.distribute(args[0], from, to, yes)
+			}
 			s, err := a.sharing()
 			if err != nil {
 				return err
@@ -292,6 +308,8 @@ func (a *app) shareCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&from, "from", "", "source agent or hub")
+	cmd.Flags().StringVar(&to, "to", "", "target agent, hub, or all (from hub)")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask for confirmation")
 	return cmd
 }

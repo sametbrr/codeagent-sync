@@ -7,7 +7,7 @@
 
 # codeagent-sync
 
-Keeps Claude Code and Codex configuration — instructions, settings, skills, agents, hooks, MCP servers and plugin lists — the same on every machine, end-to-end encrypted.
+Keeps Claude Code, Codex, Antigravity and Grok Build configuration — instructions, settings, skills, agents, hooks, MCP servers and plugin lists — the same on every machine, end-to-end encrypted.
 
 > 🇹🇷 Türkçe için [README.tr.md](README.tr.md)
 
@@ -210,10 +210,29 @@ Shows how Claude Code, Codex and the programs MCP servers start are installed on
 | `~/.claude` | `CLAUDE.md`, `settings.json`, `agents/`, `commands/`, `hooks/`, `skills/`, `look-again/`, `statusline.sh`, the plugin lists |
 | `~/.claude.json` | only `mcpServers` |
 | `~/.codex` | `AGENTS.md`, `config.toml`, `hooks.json`, `agents/` |
+| `~/.gemini/config` | [Antigravity](https://antigravity.google/docs/rules/) — `AGENTS.md`, `GEMINI.md`, `rules/*.md`, [skills/](https://antigravity.google/docs/skills/), [mcp_config.json → mcpServers](https://antigravity.google/docs/mcp/) |
+| `~/.grok` | [Grok Build Terminal](https://docs.grok.com/build/features/project-rules) — `AGENTS.md`, `rules/*.md`, [skills/, hooks/](https://docs.grok.com/build/features/skills-plugins-marketplaces), `config.toml → mcp_servers` |
 | `~/.agents/skills` | the skills both tools read |
 | `~/skills-lock.json` | the lock file of `npx skills` |
 | `~/.codeagent-sync` | `registry.yaml` (sharing decisions), `sync.yaml` (rules), `machines/` (inventories) |
 | each project | `.mcp.json`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json`, `.claude/agents/`, `.claude/commands/`, `.claude/skills/`, `.codex/config.toml`, `.codex/agents/` — except the files git tracks |
+
+### Central management
+
+`scan --all` lists names across the four agents and the hub without configuration values. Sources and targets are `claude`, `codex`, `antigravity`, `grok` and `hub`. Replace example names with your own.
+
+```sh
+codeagent-sync scan --all
+codeagent-sync share mcp:demo --from claude --to hub
+codeagent-sync share mcp:codeagent-gateway --from hub --to all
+codeagent-sync share skill:example --from hub --to all
+codeagent-sync share plugin:example --from hub --to all
+codeagent-sync gateway remove demo
+```
+
+- The gateway allowlist lives only in `~/.codeagent-sync/gateway.local.json`. Every connected client can invoke every listed tool. `servers` lists names. Use `dispatch` with just `server` to discover tools, then include `tool` and `arguments` to invoke one. Each request opens a fresh stdio or Streamable HTTP session. Keep session-dependent and interactive OAuth services direct. Existing direct entries remain active and can still start processes.
+- Codex and Antigravity read `~/.agents/skills`. Sharing creates links for Claude and Grok. Compatible packages with `~/.agents/plugins/<name>/plugin.json` link into Grok and Antigravity. Use the existing marketplace sharing flow for Claude and Codex. Marketplace caches are not converted.
+- `auto enable` adds hooks to installed agents including [Antigravity](https://antigravity.google/docs/hooks/) and [Grok](https://docs.grok.com/build/features/hooks). Local plugin directories and hook files sync. Inspect scripts and MCP definitions for embedded secrets before sharing. Each target has its own backup. Conflicts are preserved. Use `undo` for the last change.
 
 Projects are the directories Claude Code and Codex list as projects, recognized by their git remote rather than their path, so a project's configuration reaches the same project wherever it is checked out on another machine. A repository is recognized by its `origin` URL (its https and ssh forms are the same), and a plain directory holding several repositories by the remotes of those repositories. Worktrees, repositories without a remote, and two directories that are the same project are not synced; `codeagent-sync paths` lists the projects found.
 

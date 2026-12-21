@@ -1,7 +1,7 @@
 {
   "name": "codeagent-sync",
   "version": "0.0.0",
-  "description": "Keep Claude Code and Codex configuration (skills, settings, MCP servers, hooks) the same on every machine, end-to-end encrypted",
+  "description": "Keep Claude Code, Codex, Antigravity and Grok Build configuration (skills, settings, MCP servers, hooks) the same on every machine, end-to-end encrypted",
   "bin": {
     "codeagent-sync": "codeagent-sync.js"
   },
@@ -12,7 +12,7 @@
     "codeagent-sync.js",
     "THIRD_PARTY_NOTICES.md"
   ],
-  "keywords": ["claude", "claude-code", "codex", "sync", "skills", "mcp", "cli", "r2", "s3", "age"],
+  "keywords": ["claude", "claude-code", "codex", "antigravity", "grok", "sync", "skills", "mcp", "cli", "r2", "s3", "age"],
   "author": "Samet Birer",
   "license": "MIT",
   "repository": {

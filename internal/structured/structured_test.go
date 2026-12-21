@@ -305,3 +305,20 @@ func TestMerge3(t *testing.T) {
 		t.Errorf("preferRemote reported conflicts %v", conflicts)
 	}
 }
+
+func TestGrokMCPOnly(t *testing.T) {
+	f, ok := Get(GrokMCP)
+	if !ok {
+		t.Fatal("missing format")
+	}
+	local := "api_key = 'local'\n[skills]\npaths = ['here']\n"
+	server := "[mcp_servers.demo]\ncommand = 'demo'\n[mcp_servers.demo.env]\nNAME = 'test'\n"
+	items, err := f.Project([]byte(local + server))
+	if err != nil || len(items) != 2 || string(f.Render(items)) != server {
+		t.Fatalf("%v %q", err, f.Render(items))
+	}
+	out, err := f.Apply([]byte(local+"[mcp_servers.old]\ncommand = 'old'\n"), items, nil)
+	if err != nil || !strings.HasPrefix(string(out), local) || !strings.HasSuffix(strings.ReplaceAll(string(out), "\n\n", "\n"), server) || strings.Contains(string(out), "old") {
+		t.Fatalf("%v %q", err, out)
+	}
+}

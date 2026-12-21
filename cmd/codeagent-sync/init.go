@@ -166,11 +166,11 @@ func (a *app) offerAuto(ctx context.Context, dirs platform.Dirs, yes bool) error
 		return nil
 	}
 	if !a.interactive() {
-		a.info("To sync automatically from Claude Code and Codex: codeagent-sync auto enable")
+		a.info("To sync automatically from installed agents: codeagent-sync auto enable")
 		return nil
 	}
 	a.printf("\n")
-	if ok, err := a.confirm("Sync automatically, through hooks in Claude Code and Codex?", true, yes); err != nil || !ok {
+	if ok, err := a.confirm("Sync automatically, through hooks in installed agents?", true, yes); err != nil || !ok {
 		a.info("Turn it on later with: codeagent-sync auto enable")
 		return nil // the setup itself is done
 	}
