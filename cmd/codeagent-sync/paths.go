@@ -25,6 +25,7 @@ func (a *app) pathsCmd() *cobra.Command {
   claude-state/.claude.json         Claude Code's MCP servers
   claude/settings.json#permissions  one setting (items only after #)
   codex/config.toml#mcp_servers.*   Codex's MCP servers
+  t3code/keybindings.json           T3 Code's key bindings
 
 Rules live in ~/.codeagent-sync/sync.yaml, which syncs so every machine
 follows them, and with --local in sync.local.yaml, for this machine only.

@@ -45,6 +45,7 @@ type Root struct {
 const (
 	Antigravity = "antigravity"  // ~/.gemini/config
 	Grok        = "grok"         // ~/.grok
+	T3Code      = "t3code"       // ~/.t3/userdata, preferences only
 	Claude      = "claude"       // ~/.claude
 	ClaudeState = "claude-state" // the directory holding .claude.json
 	Codex       = "codex"        // ~/.codex
@@ -144,6 +145,23 @@ func Roots(d platform.Dirs) []Root {
 			Structured: map[string]string{"config.toml": structured.GrokMCP},
 		},
 		{
+			// T3 Code's preferences: what the user chose in its settings,
+			// the key bindings and the themes. What belongs to this machine
+			// stays here: project scripts and settings (keyed by project
+			// ids, which differ on every machine), how the providers are set
+			// up, devices, browser profiles and migration marks. The
+			// database, the secrets and the window's place are never read.
+			Name: T3Code, Dir: filepath.Join(d.Home, ".t3", "userdata"), Needs: T3Code,
+			Include:    []string{"settings.json", "client-settings.json", "keybindings.json", "themes/**"},
+			Exclude:    CommonExclude,
+			Structured: map[string]string{"settings.json": structured.JSONKeys, "client-settings.json": structured.JSONKeys},
+			Hidden: map[string][]string{
+				"settings.json": {"projectScriptOverrides", "projectSettingsOverrides", "providerInstances", "*Migrated"},
+				"client-settings.json": {"voiceMicrophone", "voiceMicrophones", "browserProfiles", "browserDefaultProfileId", "readAloud",
+					"onboardingCompletedAt", "sidebarProjectGroupingOverrides", "pullRequestMergeMethodOverrides", "loadBalancingWeights"},
+			},
+		},
+		{
 			Name:    Agents,
 			Dir:     d.Agents,
 			Include: []string{"skills/**", "plugins/*/**"},
@@ -160,7 +178,7 @@ func Roots(d platform.Dirs) []Root {
 			// keys and state next to it never leave the machine.
 			Name:       Codeagent,
 			Dir:        d.State,
-			Include:    []string{"registry.yaml", SharedRulesFile, "machines/*.yaml"},
+			Include:    []string{"registry.yaml", SharedRulesFile, "tools.yaml", "machines/*.yaml"},
 			Exclude:    CommonExclude,
 			Structured: map[string]string{"registry.yaml": structured.Decisions},
 		},

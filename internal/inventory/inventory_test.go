@@ -57,9 +57,9 @@ func TestInstallCommand(t *testing.T) {
 		{Program{Name: "codeagent-kit"}, "darwin", true, "sh -c curl"},
 		{Program{Name: "codeagent-router"}, "linux", true, "sh -c curl"},
 		{Program{Name: "codeagent-kit"}, "windows", true, "powershell -NoProfile -Command irm"},
-		{Program{Name: "antigravity"}, "darwin", true, "brew install --cask antigravity"},
 		{Program{Name: "agy"}, "darwin", true, "brew install --cask antigravity-cli"},
-		{Program{Name: "antigravity"}, "linux", true, ""},
+		{Program{Name: "agy"}, "linux", true, ""},
+		{Program{Name: "t3code"}, "darwin", true, ""},
 		// The way the other machine installed it comes first.
 		{Program{Name: "codex", Install: "brew install --cask codex"}, "darwin", true, "brew install --cask codex"},
 		// Homebrew on another system is not repeated: the recipe is used.
@@ -82,7 +82,7 @@ func TestInstallCommand(t *testing.T) {
 			t.Errorf("%s on %s (%q): %q, %v; want %q", c.p.Name, c.goos, c.p.Install, got, ok, c.want)
 		}
 	}
-	if Manual("antigravity") == "" || !Known("agy") || Known("dokploy-mcp") {
+	if Manual("agy") == "" || Manual("t3code") == "" || !Known("agy") || Known("dokploy-mcp") {
 		t.Error("what is known")
 	}
 }
@@ -102,7 +102,7 @@ func TestUpgradeCommand(t *testing.T) {
 		{Program{Name: "claude", Installer: "native", Install: "curl -fsSL https://claude.ai/install.sh | bash"}, "2.2.0", "claude update"},
 		{Program{Name: "codeagent-router", Installer: "script"}, "0.4.0", "sh -c curl -fsSL https://raw.githubusercontent.com/sametbrr/codeagent-router/main/install.sh | sh"},
 		{Program{Name: "codeagent-sync"}, "0.5.0", "codeagent-sync update"},
-		{Program{Name: "antigravity", Installer: "app"}, "2.42.0", ""},
+		{Program{Name: "t3code", Installer: "app"}, "0.1.17", ""},
 		{Program{Name: "x", Install: "make install"}, "2", ""},
 	} {
 		cmd, ok := UpgradeCommand(c.mine, c.want, "linux")
@@ -165,13 +165,13 @@ func TestPathVersion(t *testing.T) {
 	}
 }
 
-func TestLocateAntigravity(t *testing.T) {
+func TestLocateApp(t *testing.T) {
 	old := AppPaths
 	t.Cleanup(func() { AppPaths = old })
 	t.Setenv("PATH", t.TempDir())
-	app := filepath.Join(t.TempDir(), "Antigravity.app")
-	AppPaths = func(string) []string { return []string{app} }
-	if p := locateAntigravity(""); p.Found {
+	app := filepath.Join(t.TempDir(), "T3 Code (Beta).app")
+	AppPaths = func(string, string) []string { return []string{app} }
+	if p := locateApp("t3code", ""); p.Found {
 		t.Errorf("found without the application: %+v", p)
 	}
 	if err := os.MkdirAll(filepath.Join(app, "Contents"), 0o755); err != nil {
@@ -181,7 +181,66 @@ func TestLocateAntigravity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(plist), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if p := locateAntigravity(""); !p.Found || p.Version != "2.41.1" || p.Installer != "app" {
+	if p := locateApp("t3code", ""); !p.Found || p.Version != "2.41.1" || p.Installer != "app" {
 		t.Errorf("the application: %+v", p)
+	}
+}
+
+func TestCatalog(t *testing.T) {
+	t.Cleanup(func() { _ = LoadCatalog(t.TempDir()) })
+	dir := t.TempDir()
+	if err := LoadCatalog(dir); err != nil || !Known("claude") || Known("aider") {
+		t.Fatalf("the built-in catalog: %v", err)
+	}
+	own := `tools:
+  - name: aider
+    title: Aider
+    kind: provider
+    install:
+      any: pipx install aider-chat
+  - name: grok
+    install:
+      any: npm install -g grok-build
+    suggests: [aider]
+`
+	if err := os.WriteFile(filepath.Join(dir, CatalogFile), []byte(own), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadCatalog(dir); err != nil {
+		t.Fatal(err)
+	}
+	// The user's tool is known, and their entry replaces a built-in one.
+	if cmd, ok := InstallCommand(Program{Name: "aider"}, "linux", true); !ok || cmd.Text != "pipx install aider-chat" {
+		t.Errorf("the user's tool: %+v, %v", cmd, ok)
+	}
+	if cmd, ok := InstallCommand(Program{Name: "grok"}, "linux", true); !ok || cmd.Text != "npm install -g grok-build" {
+		t.Errorf("a replaced tool: %+v, %v", cmd, ok)
+	}
+	if n := len(Catalog()); n != 9 {
+		t.Errorf("%d tools, want the 8 built-in ones and aider", n)
+	}
+	here := Machine{Tools: []Program{{Name: "grok", Found: true}, {Name: "codeagent-sync", Found: true}, {Name: "codeagent-kit"}, {Name: "codeagent-router"}}}
+	// The router is suggested by the kit, which is not here.
+	if got := Suggested(here); len(got) != 2 || got["aider"] != "grok" || got["codeagent-kit"] != "codeagent-sync" {
+		t.Errorf("suggested: %v", got)
+	}
+
+	// A file that cannot be used leaves the built-in tools.
+	if err := os.WriteFile(filepath.Join(dir, CatalogFile), []byte("tools:\n  - name: \"rm -rf\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadCatalog(dir); err == nil || !Known("claude") || Known("aider") {
+		t.Errorf("a wrong file: %v", err)
+	}
+}
+
+func TestAppPaths(t *testing.T) {
+	tool := Tool{Apps: map[string][]string{"darwin": {"/Applications/X.app", "~/Applications/X.app"}, "windows": {"${NO_SUCH_VARIABLE_HERE}/X/X.exe"}}}
+	got := appPaths(tool, "darwin", filepath.FromSlash("/home/u"))
+	if len(got) != 2 || got[1] != filepath.FromSlash("/home/u/Applications/X.app") {
+		t.Errorf("darwin: %v", got)
+	}
+	if got = appPaths(tool, "windows", ""); len(got) != 0 {
+		t.Errorf("a path with an unset variable: %v", got)
 	}
 }

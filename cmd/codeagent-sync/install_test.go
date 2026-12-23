@@ -124,14 +124,14 @@ func TestInstallOffersAntigravityForSyncedConfiguration(t *testing.T) {
 	b.mustRun("sync", "--yes")
 	old, oldApps := installGOOS, inventory.AppPaths
 	installGOOS = "linux" // no command there: the download page is given
-	inventory.AppPaths = func(string) []string { return nil }
+	inventory.AppPaths = func(string, string) []string { return nil }
 	t.Cleanup(func() { installGOOS, inventory.AppPaths = old, oldApps })
 
-	if out := b.mustRun("install", "--dry-run"); strings.Contains(out, "antigravity") {
+	if out := b.mustRun("install", "--dry-run"); strings.Contains(out, "agy") {
 		t.Errorf("offered without its configuration:\n%s", out)
 	}
 	b.write(".gemini/config/mcp_config.json", `{"mcpServers": {}}`)
-	if out := b.mustRun("install", "--dry-run"); !strings.Contains(out, "antigravity") || !strings.Contains(out, "antigravity.google/download") {
+	if out := b.mustRun("install", "--dry-run"); !strings.Contains(out, "agy") || !strings.Contains(out, "antigravity.google/product/antigravity-cli") {
 		t.Errorf("not offered:\n%s", out)
 	}
 }
@@ -225,5 +225,104 @@ func TestInstallUpdatesItselfFirst(t *testing.T) {
 	latestRelease = func() (*GitHubRelease, error) { return &GitHubRelease{TagName: "v0.4.0"}, nil }
 	if out := m.mustRun("install", "--dry-run"); strings.Contains(out, "codeagent-sync") {
 		t.Errorf("already the latest:\n%s", out)
+	}
+}
+
+func TestToolNotWantedOnThisMachine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts as programs")
+	}
+	a, b := newSyncedPair(t)
+	has, lacks := t.TempDir(), t.TempDir()
+	for dir, names := range map[string][]string{has: {"agy", "mytool"}, lacks: {"brew", "npm"}} {
+		for _, name := range names {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho 1.5.32\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// The first machine has agy, and a tool of its own catalog.
+	a.write(".codeagent-sync/tools.yaml", "tools:\n  - name: mytool\n    install:\n      any: npm install -g mytool\n")
+	t.Setenv("PATH", has)
+	a.mustRun("machines")
+	a.mustRun("sync", "--yes")
+
+	t.Setenv("PATH", lacks)
+	b.mustRun("sync", "--yes")
+	old := installGOOS
+	installGOOS = "darwin"
+	t.Cleanup(func() { installGOOS = old })
+	// The catalog came with the sync: the second machine knows how to
+	// install the first one's own tool.
+	out := b.mustRun("install", "--dry-run")
+	if !strings.Contains(out, "npm install -g mytool") || !strings.Contains(out, "brew install --cask antigravity-cli") {
+		t.Fatalf("what is missing:\n%s", out)
+	}
+	// A tool no machine has is not mentioned at all.
+	if doctor := b.mustRun("doctor") + b.mustRun("machines"); strings.Contains(doctor, "grok") {
+		t.Errorf("a tool nobody has is listed:\n%s", doctor)
+	}
+
+	// Not wanted here: no command offers it again, on this machine only.
+	b.mustRun("install", "agy", "--skip")
+	if out := b.mustRun("install", "--dry-run") + b.mustRun("sync"); strings.Contains(out, "agy") || !strings.Contains(out, "mytool") {
+		t.Errorf("after --skip:\n%s", out)
+	}
+	if out := b.mustRun("doctor"); !strings.Contains(out, "agy is not wanted on this machine") || strings.Contains(out, "agy is on") {
+		t.Errorf("doctor after --skip:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(a.home, ".codeagent-sync", toolChoicesFile)); err == nil {
+		t.Error("the choice reached the other machine")
+	}
+	// Naming it installs it anyway, and takes the choice back.
+	ran := stubInstall(t, nil)
+	b.mustRun("install", "agy", "--yes")
+	if len(*ran) != 1 || strings.Join((*ran)[0], " ") != "brew install --cask antigravity-cli" {
+		t.Errorf("ran %v", *ran)
+	}
+	if out := b.mustRun("install", "--dry-run"); !strings.Contains(out, "agy") {
+		t.Errorf("the choice was not taken back:\n%s", out)
+	}
+}
+
+func TestSuggestedToolIsOfferedNotInstalled(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts as programs")
+	}
+	_, b := newSyncedPair(t)
+	bin := t.TempDir()
+	for _, name := range []string{"codeagent-sync", "curl"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho 0.5.0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	b.mustRun("sync", "--yes")
+	ran := stubInstall(t, nil)
+
+	// The kit works with codeagent-sync; the router only with the kit.
+	out := b.mustRun("install", "--dry-run")
+	if !strings.Contains(out, "codeagent-kit (works with codeagent-sync)") || strings.Contains(out, "codeagent-router") {
+		t.Fatalf("what is suggested:\n%s", out)
+	}
+	// It is a question for the user: --yes alone does not install it, and
+	// doctor and sync do not report it as missing.
+	out = b.mustRun("install", "--yes") + b.mustRun("doctor") + b.mustRun("sync")
+	if len(*ran) != 0 || strings.Contains(out, "codeagent-kit is") || strings.Contains(out, "to install or update") {
+		t.Errorf("a suggestion was treated as missing (ran %v):\n%s", *ran, out)
+	}
+	// Named, it is installed.
+	b.mustRun("install", "codeagent-kit", "--yes")
+	if len(*ran) != 1 || !strings.Contains((*ran)[0][2], "codeagent-kit/main/install.sh") {
+		t.Errorf("ran %v", *ran)
+	}
+	// Asked once: after an answer it is not suggested again.
+	c := loadChoices(filepath.Join(b.home, ".codeagent-sync"))
+	c.Asked["codeagent-kit"] = c.Asked["x"]
+	if err := saveChoices(filepath.Join(b.home, ".codeagent-sync"), c); err != nil {
+		t.Fatal(err)
+	}
+	if out := b.mustRun("install", "--dry-run"); strings.Contains(out, "codeagent-kit") {
+		t.Errorf("suggested again:\n%s", out)
 	}
 }

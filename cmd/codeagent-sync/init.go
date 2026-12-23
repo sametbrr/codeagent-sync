@@ -142,6 +142,9 @@ func (a *app) runInit(ctx context.Context, o initOptions) error {
 			}
 		}
 	}
+	if err := a.offerSuggested(ctx, dirs); err != nil {
+		return err
+	}
 	return a.offerAuto(ctx, dirs, o.yes)
 }
 

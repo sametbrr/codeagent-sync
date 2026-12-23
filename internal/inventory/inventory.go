@@ -59,20 +59,15 @@ type Program struct {
 	Runs      []string `yaml:"runs,omitempty" json:"runs,omitempty"`           // the packages a runner (npx, uvx) starts
 }
 
-// Tools are the providers and the CodeAgent tools: every machine records
-// whether and how each is installed, whatever uses them. antigravity is the
-// application, agy its command line.
-var Tools = []string{"claude", "codex", "antigravity", "agy", "grok", "codeagent-sync", "codeagent-kit", "codeagent-router"}
-
 const semver = `(\d+\.\d+\.\d+)`
 
 // Collect describes this machine.
 func Collect(ctx context.Context, d platform.Dirs, name, version string) Machine {
 	m := Machine{Name: name, Schema: Schema, OS: runtime.GOOS, Arch: runtime.GOARCH, Updated: time.Now().UTC(), CodeagentSync: version}
 	at := map[string]int{}
-	for _, t := range Tools {
-		at[t] = len(m.Tools)
-		m.Tools = append(m.Tools, Find(ctx, t, d.Home))
+	for _, t := range catalog {
+		at[t.Name] = len(m.Tools)
+		m.Tools = append(m.Tools, Find(ctx, t.Name, d.Home))
 	}
 	for _, p := range usedPrograms(d) {
 		if i, ok := at[p.Name]; ok {
@@ -84,18 +79,33 @@ func Collect(ctx context.Context, d platform.Dirs, name, version string) Machine
 	return m
 }
 
-// Find tells whether and how a tool is installed here, and its version.
+// Find tells whether and how a tool is installed here, and its version:
+// by its commands on PATH, or as an application when the catalog says
+// where that is.
 func Find(ctx context.Context, name, home string) Program {
-	if name == "antigravity" {
-		return locateAntigravity(home)
+	t, _ := lookup(name)
+	commands := t.Commands
+	if len(commands) == 0 && len(t.Apps) == 0 {
+		commands = []string{name}
 	}
-	p := locate(name)
-	if p.Found {
+	for _, c := range commands {
+		p := locate(c)
+		if !p.Found {
+			continue
+		}
+		p.Name = name
+		if p.Installer == "" {
+			p.Installer, p.Install = installer(name, "")
+		}
 		if v := runVersion(ctx, p.Path, semver); v != "" {
 			p.Version = v
 		}
+		return p
 	}
-	return p
+	if len(t.Apps) > 0 {
+		return locateApp(name, home)
+	}
+	return Program{Name: name}
 }
 
 // locate finds a program by name or path and tells how it was installed.
@@ -156,7 +166,7 @@ func installer(name, real string) (kind, command string) {
 		// usually the program's own.
 		return "pip", "python3 -m pip install --user " + name
 	}
-	if text := recipeText(recipes, name, runtime.GOOS); strings.Contains(text, "|") {
+	if text := installText(name, runtime.GOOS); strings.Contains(text, "|") {
 		return "script", text // its own install script
 	}
 	return "", ""
@@ -418,13 +428,14 @@ func withOwnVersion(m Machine) Machine {
 // another version.
 type Missing struct {
 	Program
-	On       string  `json:"on"`             // the machine that has it
-	OnOS     string  `json:"on_os"`          // its system
-	Here     string  `json:"here,omitempty"` // this machine's version, when only the version differs
-	Newer    bool    `json:"newer"`          // the other machine's version is the newer one
-	SameKind bool    `json:"same_os"`        // the install command fits this system
-	Tool     bool    `json:"tool"`           // a provider or CodeAgent tool, not a program something uses
-	Mine     Program `json:"-"`              // this machine's, when only the version differs
+	On       string  `json:"on"`                     // the machine that has it
+	OnOS     string  `json:"on_os"`                  // its system
+	Here     string  `json:"here,omitempty"`         // this machine's version, when only the version differs
+	Newer    bool    `json:"newer"`                  // the other machine's version is the newer one
+	By       string  `json:"suggested_by,omitempty"` // the tool here that works with it, when no machine has it
+	SameKind bool    `json:"same_os"`                // the install command fits this system
+	Tool     bool    `json:"tool"`                   // a provider or CodeAgent tool, not a program something uses
+	Mine     Program `json:"-"`                      // this machine's, when only the version differs
 }
 
 // onPath reports whether a program can be started here by its name; tests

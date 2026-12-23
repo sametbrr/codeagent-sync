@@ -12,6 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sametbrr/codeagent-sync/internal/inventory"
+	"github.com/sametbrr/codeagent-sync/internal/platform"
 	_ "github.com/sametbrr/codeagent-sync/internal/storage/gcs"
 	_ "github.com/sametbrr/codeagent-sync/internal/storage/r2"
 	_ "github.com/sametbrr/codeagent-sync/internal/storage/s3"
@@ -69,6 +71,10 @@ Start with: codeagent-sync init`,
 		SilenceErrors: true,
 		PersistentPreRun: func(cmd *cobra.Command, args []string) {
 			initColors(a.out)
+			// The tool catalog: the built-in tools and the user's own.
+			if dirs, err := platform.LocalDirs(); err == nil {
+				a.catalogErr = inventory.LoadCatalog(dirs.State)
+			}
 		},
 	}
 	root.PersistentFlags().BoolVarP(&a.quiet, "quiet", "q", false, "print nothing unless something needs attention (for hooks)")

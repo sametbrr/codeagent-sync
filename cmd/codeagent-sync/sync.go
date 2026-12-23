@@ -65,6 +65,9 @@ func (a *app) syncCmd(use, short string, mode syncMode) *cobra.Command {
 			err = a.report(res, dryRun)
 			if dirsErr == nil {
 				a.reportLacking(dirs)
+				if !dryRun {
+					a.reportUpdate(dirs.State)
+				}
 			}
 			return err
 		},

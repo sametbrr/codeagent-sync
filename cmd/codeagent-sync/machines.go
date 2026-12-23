@@ -78,13 +78,23 @@ lacks that another one has; codeagent-sync install installs it. Every machine ke
 			if here.Name == "" {
 				a.info("This machine gets its name with its first sync (codeagent-sync init).")
 			}
+			// A tool no machine has is not listed: not everyone uses every tool.
+			anywhere := map[string]bool{}
+			for _, m := range all {
+				for _, t := range m.Tools {
+					anywhere[t.Name] = anywhere[t.Name] || t.Found
+				}
+			}
 			for _, m := range all {
 				mark := ""
 				if m.Name == here.Name {
 					mark = " (this machine)"
 				}
 				a.printf("%s%s%s%s  %s/%s, updated %s ago\n", colorBold, m.Name, colorReset, mark, m.OS, m.Arch, ago(time.Since(m.Updated)))
-				for _, p := range append(append([]inventory.Program{}, m.Tools...), m.Programs...) {
+				for i, p := range append(append([]inventory.Program{}, m.Tools...), m.Programs...) {
+					if i < len(m.Tools) && !anywhere[p.Name] {
+						continue
+					}
 					state := p.Version
 					if !p.Found {
 						state = "not installed"
@@ -138,6 +148,7 @@ lacks that another one has; codeagent-sync install installs it. Every machine ke
 // machineFindings reports for doctor what this machine lacks.
 func machineFindings(ctx context.Context, dirs platform.Dirs) []finding {
 	here, all, missing := missingHere(ctx, dirs)
+	skip := loadChoices(dirs.State).Skip
 	var out []finding
 	for _, p := range here.Programs {
 		for _, route := range p.For {
@@ -155,7 +166,11 @@ func machineFindings(ctx context.Context, dirs platform.Dirs) []finding {
 		switch {
 		case t.Name == "claude" || t.Name == "codex": // checked with their settings
 		case !t.Found:
-			out = append(out, finding{"tools", "ok", t.Name + " is not installed here"})
+			// Not everyone uses every tool: one that is not here is only
+			// mentioned when the user said so.
+			if _, skipped := skip[t.Name]; skipped {
+				out = append(out, finding{"tools", "ok", t.Name + " is not wanted on this machine (codeagent-sync install " + t.Name + " installs it anyway)"})
+			}
 		default:
 			how := strings.TrimSpace(t.Version + " via " + t.Installer)
 			if t.Installer == "" {

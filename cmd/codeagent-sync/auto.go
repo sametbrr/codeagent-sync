@@ -434,7 +434,8 @@ func (a *app) hookSync(ctx context.Context, now time.Time) {
 	if err != nil {
 		return
 	}
-	if err := queueNotice(dirs.State, gatherNotice(s, eng, res, syncErr, now), res != nil, now); err != nil {
+	items := append(gatherNotice(s, eng, res, syncErr, now), updateNotice(dirs.State, now)...)
+	if err := queueNotice(dirs.State, items, res != nil, now); err != nil {
 		hookLog(dirs.State, "notice: "+err.Error(), now)
 	}
 }

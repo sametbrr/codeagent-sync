@@ -167,7 +167,7 @@ codeagent-sync paths exclude claude/settings.json#permissions --local
 codeagent-sync paths reset claude/plans/**              # bir kuralı kaldır
 ```
 
-Kurallar `<kök>/<kalıp>` biçimindedir (kökler: `claude`, `codex`, `agents`, `claude-state`, `home`, `codeagent`). Senkronlanan `~/.codeagent-sync/sync.yaml` dosyasında durur, böylece her makine aynı kurala uyar; `--local` ile yalnız o makine için `sync.local.yaml` dosyasına yazılır. Dışarı alınan yol senkronlanmayı bırakır ama hiçbir yerde silinmez. `#` işaretinden sonra bir exclude, bir ayar dosyasının öğelerini adlandırır — `settings.json` anahtarları, `mcp_servers.*` gibi `config.toml` tabloları, `.claude.json` MCP sunucuları — ve her makine bu öğelerin kendi halini korur.
+Kurallar `<kök>/<kalıp>` biçimindedir (kökler: `claude`, `codex`, `antigravity`, `grok`, `t3code`, `agents`, `claude-state`, `home`, `codeagent`). Senkronlanan `~/.codeagent-sync/sync.yaml` dosyasında durur, böylece her makine aynı kurala uyar; `--local` ile yalnız o makine için `sync.local.yaml` dosyasına yazılır. Dışarı alınan yol senkronlanmayı bırakır ama hiçbir yerde silinmez. `#` işaretinden sonra bir exclude, bir ayar dosyasının öğelerini adlandırır — `settings.json` anahtarları, `mcp_servers.*` gibi `config.toml` tabloları, `.claude.json` MCP sunucuları — ve her makine bu öğelerin kendi halini korur.
 
 ### Claude Code ile Codex arasında paylaşmak
 
@@ -190,8 +190,7 @@ codeagent-sync machines
 
 Her şeyin her makinede nasıl kurulduğunu, sürümüyle ve onu kuran komutla (native kurucu, kurulum betiği, npm, Homebrew, pipx, uv, pip, uygulama) gösterir:
 
-- **Sağlayıcılar** — Claude Code, Codex, Antigravity (uygulama) ve komut satırı `agy`, Grok.
-- **CodeAgent araçları** — codeagent-sync, codeagent-kit ve codeagent-router; bir MCP sunucusu başlatsa da başlatmasa da.
+- **Katalogdaki araçlar** — sağlayıcılar ve CodeAgent araçları ([aşağıda](#araç-kataloğu)); bir MCP sunucusu başlatsa da başlatmasa da. Hiçbir makinende olmayan araç listelenmez: herkes her aracı kullanmıyor.
 - **Kullanılan programlar** — her ajanın ve projenin MCP sunucularının başlattıkları (ve `npx`, `uvx` gibi bir çalıştırıcının başlattığı paket) ile kurulu bir skill ya da eklentiyle aynı adı taşıyan programlar.
 
 Listenin altında bu makinede neyin eksik, neyin başka bir makineye göre eski olduğunu söyler. `sync` aynısını tek satırla bitirir, `doctor` listeler, otomatik bildirimler ajana bir kez iletir. Dosyası eski bir codeagent-sync ile yazılmış makine adıyla belirtilir; kaydetmediği şey karşılaştırılamaz.
@@ -206,10 +205,55 @@ codeagent-sync install --yes           # sormadan
 Bu makineyi diğerleriyle şu sırayla eşitler:
 
 1. **Önce kendisi.** Daha yeni bir codeagent-sync yayınlanmışsa ya da başka bir makine daha yenisini çalıştırıyorsa kendini günceller ve yeni sürüm olarak baştan başlar.
-2. **Eksik olanı kurar**; diğer makinenin kurduğu yöntem düz bir paket kurulumuysa (npm, aynı sistemde Homebrew, pipx, uv, pip) aynı yöntemle. Böyle bir komut hiçbir zaman shell üzerinden geçmez. Değilse hazır komut kullanılır: Claude Code, Codex, Antigravity ve `agy` (macOS'ta Homebrew; diğer sistemlerde indirme bağlantısı), codeagent-kit, codeagent-router ve codeagent-sync için vardır. Bunun dışındakiler senin çalıştırman için gösterilir.
+2. **Eksik olanı kurar**; diğer makinenin kurduğu yöntem düz bir paket kurulumuysa (npm, aynı sistemde Homebrew, pipx, uv, pip) aynı yöntemle. Böyle bir komut hiçbir zaman shell üzerinden geçmez. Değilse [araç kataloğundaki](#araç-kataloğu) komut kullanılır. Bunun dışındakiler senin çalıştırman için gösterilir.
 3. **Burada eski olanı günceller**; programın bu makinede kurulduğu kurucuyla: npm diğer makinedeki sürümün aynısını, diğerleri en son sürümü kurar. İleride olan makineye dokunulmaz; güncelleme diğer makineye kendi tarafında önerilir.
 
 Senin onayın olmadan hiçbir şey kurulmaz: terminal dışında `install`, `--yes` verilmedikçe yalnız listeler. Kurulumdan sonra programın `PATH` üzerinde olduğunu denetler. Bir programı bekleyen MCP sunucularının kurulması için ardından `codeagent-sync sync` çalıştır.
+
+#### Araç kataloğu
+
+Hangi araçların takip edildiği kod değil, veridir. Hazır gelenler:
+
+| Araç | Ad | Tür | Nasıl kurulur |
+|------|----|-----|---------------|
+| Claude Code | `claude` | sağlayıcı | kendi kurulum betiği; `claude update` ile güncellenir |
+| Codex | `codex` | sağlayıcı | npm |
+| Antigravity | `agy` | sağlayıcı | macOS'ta Homebrew cask, diğer sistemlerde indirme bağlantısı |
+| Grok Build | `grok` | sağlayıcı | hazır komut yok; başka makinenin kurduğu yöntemle |
+| CodeAgent Sync | `codeagent-sync` | codeagent | npm; kendini günceller |
+| CodeAgent Kit | `codeagent-kit` | codeagent | kendi kurulum betiği |
+| CodeAgent Router | `codeagent-router` | codeagent | kendi kurulum betiği |
+| T3 Code | `t3code` | app | senin yerine kurulmaz: indirme bağlantısı |
+
+Ayarları senkronlanan dört ajan vardır: Claude Code, Codex, Antigravity ve Grok Build. Bunlara T3 Code'un tercihleri eklenir ([Neler Senkronlanır](#neler-senkronlanır)). Diğer araçların ayarları senkronlanmaz; katalog yine de kurulu olup olmadıklarını ve sürümlerini takip edebilir.
+
+Araç, `PATH` üzerindeki bir programdır. Antigravity, komutu olan `agy` ile takip edilir. `app` türündeki kayıt komutu olmayan uygulamalar içindir: kurulduğu yerde aranır, sürümü makineler arasında karşılaştırılır.
+
+Kendi aracını eklemek ya da hazır bir girdiyi değiştirmek için `~/.codeagent-sync/tools.yaml` dosyasını kullan. Dosya senkronlanır, her makine aynı araçları bilir:
+
+```yaml
+tools:
+  - name: aider              # kaydedildiği ad ve PATH'teki komutu
+    title: Aider
+    kind: provider
+    install:
+      any: pipx install aider-chat   # sisteme göre: any, darwin, linux, windows
+    suggests: []             # onunla birlikte çalışan araçlar
+```
+
+`commands`, `apps`, `upgrade` ve `manual` alanları [hazır katalogda](internal/inventory/catalog.yaml) açıklanır. Katalogdaki komut senindir; gösterilip onaylandıktan sonra yazıldığı gibi çalışır. Dosya okunamıyorsa `doctor` söyler.
+
+**Makine başına, bir kez sorulur.** Bir araç bir makinede yalnız başka bir makinede varsa ya da orada kurulu bir şeyle birlikte çalışıyorsa önerilir: codeagent-sync ile codeagent-kit, kit ile codeagent-router. Böyle bir öneri `init` ve `install` tarafından terminalde bir kez sorulur, hiçbir zaman eksik diye raporlanmaz. Hayır dersen ya da `codeagent-sync install <ad> --skip` çalıştırırsan o makineye o araç hiçbir komut ya da bildirimle bir daha önerilmez; `codeagent-sync install <ad>` yine de kurar. Bu kararlar makinede kalır (`~/.codeagent-sync/tools.local.json`); bir makine, diğerinin kullandığı bir araç olmadan yaşayabilir.
+
+### Güncel kalmak
+
+```bash
+codeagent-sync update             # şimdi günceller, neyin değiştiğini gösterir
+codeagent-sync update --check     # yalnız bakar, neyin değiştiğini gösterir
+codeagent-sync update --notify off   # bu makinede denetimi kapatır (on yeniden açar)
+```
+
+Program daha yeni bir sürüm olup olmadığına kendisi bakar: en fazla altı saatte bir, arka plandaki senkronlarda ve senin çalıştırdığın senkrondan sonra. Yeni sürümü, senin sürümünden beri neyin değiştiğiyle birlikte bildirir: terminaldeki senkrondan sonra şimdi güncellensin mi diye sorar, kancalar üzerinden ise ajana önce sana sorması söylenir. Hiçbir sürüm kendiliğinden kurulmaz; `codeagent-sync update` sürümün checksum'larıyla doğrulayıp hemen kurar. `doctor` sürümü, görülen en yeni sürümü ve son güncellemeyi gösterir; `install` önce programı günceller, böylece her makine aynı sürüme gelir.
 
 ---
 
@@ -234,9 +278,10 @@ Senin onayın olmadan hiçbir şey kurulmaz: terminal dışında `install`, `--y
 | `~/.codex` | `AGENTS.md`, `config.toml`, `hooks.json`, `agents/` |
 | `~/.gemini/config` | [Antigravity](https://antigravity.google/docs/rules/) — `AGENTS.md`, `GEMINI.md`, `rules/*.md`, [skills/](https://antigravity.google/docs/skills/), [mcp_config.json → mcpServers](https://antigravity.google/docs/mcp/) |
 | `~/.grok` | [Grok Build Terminal](https://docs.grok.com/build/features/project-rules) — `AGENTS.md`, `rules/*.md`, [skills/, hooks/](https://docs.grok.com/build/features/skills-plugins-marketplaces), `config.toml → mcp_servers` |
+| `~/.t3/userdata` | T3 Code tercihleri: `settings.json`, `client-settings.json`, `keybindings.json`, `themes/`. Proje scriptleri ve proje ayarları, sağlayıcıların kurulumu, mikrofonlar ve tarayıcı profilleri her makinede kalır. Veritabanı, gizli değerler ve pencere konumu hiç okunmaz |
 | `~/.agents/skills` | iki aracın da okuduğu skill'ler |
 | `~/skills-lock.json` | `npx skills` kilit dosyası |
-| `~/.codeagent-sync` | `registry.yaml` (paylaşım kararları), `sync.yaml` (kurallar), `machines/` (envanterler) |
+| `~/.codeagent-sync` | `registry.yaml` (paylaşım kararları), `sync.yaml` (kurallar), `tools.yaml` (araç kataloğun), `machines/` (envanterler) |
 | her proje | `.mcp.json`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json`, `.claude/agents/`, `.claude/commands/`, `.claude/skills/`, `.codex/config.toml`, `.codex/agents/` — git'in takip ettiği dosyalar hariç |
 
 ### Merkezi yönetim

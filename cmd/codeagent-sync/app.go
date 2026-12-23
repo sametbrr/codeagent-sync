@@ -23,6 +23,8 @@ type app struct {
 	quiet       bool
 	jsonOut     bool
 
+	catalogErr error // the user's tool catalog could not be read
+
 	passphrase string // typed once already (for a join code); used by the next prompt
 }
 

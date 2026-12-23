@@ -97,6 +97,11 @@ func (a *app) doctor(ctx context.Context) []finding {
 		}
 	}
 
+	out = append(out, updateFindings(dirs.State)...)
+	if a.catalogErr != nil {
+		add("tools", "warn", "your tool catalog is not used: %v", a.catalogErr)
+	}
+
 	if _, problems := syncRoots(dirs); len(problems) > 0 {
 		for _, p := range problems {
 			add("rules", "warn", "skipped: %v", p)

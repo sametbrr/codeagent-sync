@@ -167,7 +167,7 @@ codeagent-sync paths exclude claude/settings.json#permissions --local
 codeagent-sync paths reset claude/plans/**              # drop a rule
 ```
 
-Rules are `<root>/<pattern>` (roots: `claude`, `codex`, `agents`, `claude-state`, `home`, `codeagent`). They live in `~/.codeagent-sync/sync.yaml`, which syncs so every machine follows them, and with `--local` in `sync.local.yaml`, for one machine. A path left out stops syncing but is deleted nowhere. After a `#`, an exclude names items of a settings file — `settings.json` keys, `config.toml` tables such as `mcp_servers.*`, `.claude.json` MCP servers — and each machine keeps its own version of them.
+Rules are `<root>/<pattern>` (roots: `claude`, `codex`, `antigravity`, `grok`, `t3code`, `agents`, `claude-state`, `home`, `codeagent`). They live in `~/.codeagent-sync/sync.yaml`, which syncs so every machine follows them, and with `--local` in `sync.local.yaml`, for one machine. A path left out stops syncing but is deleted nowhere. After a `#`, an exclude names items of a settings file — `settings.json` keys, `config.toml` tables such as `mcp_servers.*`, `.claude.json` MCP servers — and each machine keeps its own version of them.
 
 ### Share between Claude Code and Codex
 
@@ -190,8 +190,7 @@ codeagent-sync machines
 
 Shows how everything is installed on each machine, with versions and the command that installed each (native installer, install script, npm, Homebrew, pipx, uv, pip, application):
 
-- **Providers** — Claude Code, Codex, Antigravity (the application) and its command line `agy`, Grok.
-- **CodeAgent tools** — codeagent-sync, codeagent-kit and codeagent-router, whether or not an MCP server starts them.
+- **Tools of the catalog** — the providers and the CodeAgent tools ([below](#tool-catalog)), whether or not an MCP server starts them. A tool none of your machines has is not listed: not everyone uses every tool.
 - **Programs in use** — what the MCP servers of every agent and project start (and the package a runner like `npx` or `uvx` starts), and programs named like an installed skill or plugin.
 
 Below the list it says what this machine lacks and what is older here than on another machine. `sync` ends with the same in one line, `doctor` lists it, and the automatic notices tell the agent once. A machine whose file was written by an older codeagent-sync is named, since what it did not record cannot be compared.
@@ -206,10 +205,55 @@ codeagent-sync install --yes           # without asking
 Brings this machine level with the others, in this order:
 
 1. **Itself first.** When a newer codeagent-sync is released, or another machine runs a newer one, it updates itself and starts again as the new version.
-2. **Installs what is missing**, the way the other machine installed it when that is a plain package install (npm, Homebrew on the same system, pipx, uv, pip); such a command never goes through a shell. Otherwise the built-in command is used: Claude Code, Codex, Antigravity and `agy` (Homebrew on macOS; a download link elsewhere), codeagent-kit, codeagent-router and codeagent-sync have one. Anything else is shown for you to run.
+2. **Installs what is missing**, the way the other machine installed it when that is a plain package install (npm, Homebrew on the same system, pipx, uv, pip); such a command never goes through a shell. Otherwise the command of the [tool catalog](#tool-catalog) is used. Anything else is shown for you to run.
 3. **Updates what is older here**, through the installer it was installed with on this machine: npm installs the other machine's exact version, the others their latest. A machine that is ahead is left alone; the other machine is offered the update on its side.
 
 Nothing is installed without you: outside a terminal `install` only lists, unless you pass `--yes`. After an install it checks that the program is on `PATH`. Run `codeagent-sync sync` afterwards so the MCP servers that waited for a program are set up.
+
+#### Tool catalog
+
+Which tools are tracked is data, not code. These are built in:
+
+| Tool | Name | Kind | Installed with |
+|------|------|------|----------------|
+| Claude Code | `claude` | provider | its install script; updates with `claude update` |
+| Codex | `codex` | provider | npm |
+| Antigravity | `agy` | provider | Homebrew cask on macOS, a download link elsewhere |
+| Grok Build | `grok` | provider | no built-in command; the way another machine installed it |
+| CodeAgent Sync | `codeagent-sync` | codeagent | npm; updates itself |
+| CodeAgent Kit | `codeagent-kit` | codeagent | its install script |
+| CodeAgent Router | `codeagent-router` | codeagent | its install script |
+| T3 Code | `t3code` | app | not installed for you: a download link |
+
+Configuration is synced for four agents: Claude Code, Codex, Antigravity and Grok Build, and for the preferences of T3 Code ([What Is Synced](#what-is-synced)). The settings of other tools are not synced; the catalog can still track whether one is installed and in which version.
+
+A tool is a program on `PATH`. Antigravity is tracked by its command, `agy`. An entry of kind `app` is for an application without a command: it is found where it is installed, and its version is compared between machines.
+
+Add your own tools, or replace a built-in entry, in `~/.codeagent-sync/tools.yaml`. The file syncs, so every machine knows the same tools:
+
+```yaml
+tools:
+  - name: aider              # the name it is recorded under, and its command on PATH
+    title: Aider
+    kind: provider
+    install:
+      any: pipx install aider-chat   # per system: any, darwin, linux, windows
+    suggests: []             # tools that work with it
+```
+
+`commands`, `apps`, `upgrade` and `manual` are described in the [built-in catalog](internal/inventory/catalog.yaml). A catalog command is yours, so it runs as written, after it was shown and confirmed; `doctor` says when the file cannot be read.
+
+**Asked once, per machine.** A tool is offered on a machine only when another machine has it, or when it works with something installed there: codeagent-kit with codeagent-sync, codeagent-router with the kit. Such a suggestion is asked once, in a terminal, by `init` and `install`, and is never reported as missing. Answer no, or run `codeagent-sync install <name> --skip`, and that machine is not offered the tool again by any command or notice; `codeagent-sync install <name>` installs it anyway. These choices stay on the machine (`~/.codeagent-sync/tools.local.json`), so one machine can do without a tool another one uses.
+
+### Stay up to date
+
+```bash
+codeagent-sync update             # update now, and show what changed
+codeagent-sync update --check     # only look, and show what changed
+codeagent-sync update --notify off   # stop the checks on this machine (on starts them again)
+```
+
+The program checks for a newer release by itself, at most every six hours, in the background syncs and after a sync you run. It tells you about one with what changed since your version: after a sync in a terminal it asks whether to update now, and through the hooks the agent is told to ask you first. A release is never installed by itself; `codeagent-sync update` installs it at once, checked against the release's checksums. `doctor` shows the version, the newest release seen and the last update, and `install` updates the program first, so that every machine ends up on the same version.
 
 ---
 
@@ -234,9 +278,10 @@ Nothing is installed without you: outside a terminal `install` only lists, unles
 | `~/.codex` | `AGENTS.md`, `config.toml`, `hooks.json`, `agents/` |
 | `~/.gemini/config` | [Antigravity](https://antigravity.google/docs/rules/) — `AGENTS.md`, `GEMINI.md`, `rules/*.md`, [skills/](https://antigravity.google/docs/skills/), [mcp_config.json → mcpServers](https://antigravity.google/docs/mcp/) |
 | `~/.grok` | [Grok Build Terminal](https://docs.grok.com/build/features/project-rules) — `AGENTS.md`, `rules/*.md`, [skills/, hooks/](https://docs.grok.com/build/features/skills-plugins-marketplaces), `config.toml → mcp_servers` |
+| `~/.t3/userdata` | T3 Code's preferences: `settings.json`, `client-settings.json`, `keybindings.json`, `themes/`. Project scripts and project settings, how the providers are set up, microphones and browser profiles stay on each machine. The database, the secrets and the window's place are never read |
 | `~/.agents/skills` | the skills both tools read |
 | `~/skills-lock.json` | the lock file of `npx skills` |
-| `~/.codeagent-sync` | `registry.yaml` (sharing decisions), `sync.yaml` (rules), `machines/` (inventories) |
+| `~/.codeagent-sync` | `registry.yaml` (sharing decisions), `sync.yaml` (rules), `tools.yaml` (your tool catalog), `machines/` (inventories) |
 | each project | `.mcp.json`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json`, `.claude/agents/`, `.claude/commands/`, `.claude/skills/`, `.codex/config.toml`, `.codex/agents/` — except the files git tracks |
 
 ### Central management

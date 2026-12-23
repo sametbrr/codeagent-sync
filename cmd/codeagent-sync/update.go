@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sametbrr/codeagent-sync/internal/platform"
 	"github.com/sametbrr/codeagent-sync/internal/util"
 )
 
@@ -29,12 +30,40 @@ type GitHubRelease struct {
 
 func (a *app) updateCmd() *cobra.Command {
 	var checkOnly bool
+	var notify string
 	cmd := &cobra.Command{
 		Use:   "update",
-		Short: "Update codeagent-sync to the latest release",
-		Args:  cobra.NoArgs,
+		Short: "Update codeagent-sync to the latest release, and choose how it stays up to date",
+		Long: `Update codeagent-sync to the latest release, at once, and say what changed.
+
+The program also checks for a newer release by itself, a few times a day,
+in the background syncs and after a sync run by hand. It tells you about
+one, with what changed, and never installs it by itself: in a terminal it
+asks, and an agent asks you before it runs this command. --notify off
+stops the checks on this machine, --notify on starts them again.
+
+doctor shows the choice, the newest release seen and the last update.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			release, err := getLatestRelease()
+			dirs, err := platform.LocalDirs()
+			if err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("notify") {
+				st := loadUpdateState(dirs.State)
+				switch notify {
+				case "on":
+					st.Mode = updateNotify
+					defer a.success("This machine tells you about new releases.")
+				case "off":
+					st.Mode = updateOff
+					defer a.success("This machine does not check for new releases.")
+				default:
+					return fmt.Errorf("--notify takes on or off, not %q", notify)
+				}
+				return saveUpdateState(dirs.State, st)
+			}
+			release, err := latestRelease()
 			if err != nil {
 				return fmt.Errorf("check for updates: %w", err)
 			}
@@ -45,18 +74,21 @@ func (a *app) updateCmd() *cobra.Command {
 				return nil
 			}
 			a.printf("%s↑%s v%s is available (this is v%s)\n", colorCyan, colorReset, latest, current)
+			changes := fetchChanges(current, latest)
 			if checkOnly {
+				a.printChanges(changes)
 				return nil
 			}
-
-			if err := selfUpdate(release); err != nil {
+			if err := installUpdate(dirs.State, release, changes); err != nil {
 				return err
 			}
 			a.success("Updated to v%s.", latest)
+			a.printChanges(changes)
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&checkOnly, "check", false, "only check for a newer release")
+	cmd.Flags().BoolVar(&checkOnly, "check", false, "only check for a newer release, and show what changed")
+	cmd.Flags().StringVar(&notify, "notify", "", "tell about new releases on this machine: on or off")
 	return cmd
 }
 
@@ -131,7 +163,7 @@ func verifyChecksum(release *GitHubRelease, assetName string, data []byte) error
 		}
 	}
 	if checksumsURL == "" {
-		fmt.Printf("%s!%s Release has no checksums.txt; skipping integrity verification\n", colorYellow, colorReset)
+		fmt.Fprintf(updateOut, "%s!%s Release has no checksums.txt; skipping integrity verification\n", colorYellow, colorReset)
 		return nil
 	}
 
@@ -155,7 +187,7 @@ func verifyChecksum(release *GitHubRelease, assetName string, data []byte) error
 		if !strings.EqualFold(fields[0], got) {
 			return fmt.Errorf("sha256 mismatch for %s: release lists %s, downloaded %s", assetName, fields[0], got)
 		}
-		fmt.Printf("%s✓%s Checksum verified\n", colorGreen, colorReset)
+		fmt.Fprintf(updateOut, "%s✓%s Checksum verified\n", colorGreen, colorReset)
 		return nil
 	}
 	return fmt.Errorf("checksums.txt has no entry for %s", assetName)

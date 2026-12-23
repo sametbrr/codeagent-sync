@@ -1,0 +1,83 @@
+# The tools codeagent-sync keeps track of on every machine: whether each is
+# installed, how, and in which version. A machine is only told about a tool
+# that another of your machines has, or that a tool it has works with.
+#
+# Add your own in ~/.codeagent-sync/tools.yaml, in this format; an entry
+# with the name of one below replaces it. That file syncs.
+#
+#   name      the name the tool is recorded under, and its command on PATH
+#   title     what it is called
+#   kind      provider, codeagent or tool
+#   commands  the names to look for on PATH, when not just the name
+#   apps      per system, where its application is, when it is one
+#             (~ is the home directory, ${NAME} an environment variable)
+#   install   per system (any: every system), the command that installs it
+#   upgrade   per system, the command that updates it, when that is not
+#             the install command run again
+#   manual    the page to download it from where no command installs it
+#   suggests  tools that work with it, offered once where it is installed
+tools:
+  - name: claude
+    title: Claude Code
+    kind: provider
+    install:
+      any: curl -fsSL https://claude.ai/install.sh | bash
+      windows: irm https://claude.ai/install.ps1 | iex
+    upgrade:
+      any: claude update
+
+  - name: codex
+    title: Codex
+    kind: provider
+    install:
+      any: npm install -g @openai/codex
+
+  - name: agy
+    title: Antigravity
+    kind: provider
+    install:
+      darwin: brew install --cask antigravity-cli
+    manual: https://antigravity.google/product/antigravity-cli
+
+  # An application without a command line: found where it is installed.
+  - name: t3code
+    title: T3 Code
+    kind: app
+    apps:
+      darwin:
+        - /Applications/T3 Code.app
+        - /Applications/T3 Code (Beta).app
+        - ~/Applications/T3 Code.app
+        - ~/Applications/T3 Code (Beta).app
+      windows:
+        - "${LOCALAPPDATA}/Programs/T3 Code/T3 Code.exe"
+        - "${LOCALAPPDATA}/Programs/T3 Code (Beta)/T3 Code (Beta).exe"
+    manual: https://t3.codes/
+
+  - name: grok
+    title: Grok Build
+    kind: provider
+
+  - name: codeagent-sync
+    title: CodeAgent Sync
+    kind: codeagent
+    install:
+      any: npm install -g codeagent-sync
+    upgrade:
+      any: codeagent-sync update
+    suggests: [codeagent-kit]
+
+  - name: codeagent-kit
+    title: CodeAgent Kit
+    kind: codeagent
+    install:
+      any: curl -fsSL https://raw.githubusercontent.com/sametbrr/codeagent-kit/main/install.sh | sh
+      windows: irm https://raw.githubusercontent.com/sametbrr/codeagent-kit/main/install.ps1 | iex
+    suggests: [codeagent-router]
+
+  - name: codeagent-router
+    title: CodeAgent Router
+    kind: codeagent
+    install:
+      any: curl -fsSL https://raw.githubusercontent.com/sametbrr/codeagent-router/main/install.sh | sh
+      windows: irm https://raw.githubusercontent.com/sametbrr/codeagent-router/main/install.ps1 | iex
