@@ -64,6 +64,7 @@ func Collect(ctx context.Context, d platform.Dirs, name, version string) Machine
 		}
 		m.Tools = append(m.Tools, p)
 	}
+	m.Tools = append(m.Tools, locateAntigravity(d.Home))
 	m.Programs = mcpPrograms(d)
 	return m
 }
@@ -269,8 +270,16 @@ type Missing struct {
 	Tool     bool   `json:"tool"`           // an agent tool, not an MCP program
 }
 
+// onPath reports whether a program can be started here by its name; tests
+// replace it.
+var onPath = func(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
 // Compare lists what the other machines have that this one lacks, and the
-// agent tools whose version differs.
+// agent tools whose version differs. A program this machine has but does
+// not use for an MCP server is not lacking.
 func Compare(here Machine, others []Machine) []Missing {
 	have := map[string]Program{}
 	for _, p := range append(append([]Program{}, here.Tools...), here.Programs...) {
@@ -292,6 +301,9 @@ func Compare(here Machine, others []Machine) []Missing {
 				mine, ok := have[p.Name]
 				switch {
 				case !ok:
+					if onPath(p.Name) {
+						continue
+					}
 				case i == 0 && p.Version != "" && mine.Version != "" && p.Version != mine.Version:
 				default:
 					continue

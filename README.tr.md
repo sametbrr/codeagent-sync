@@ -112,6 +112,7 @@ codeagent-sync share <name>               # diğer araçla paylaş
 codeagent-sync unshare <name> --to claude # yeniden tek araçta tut
 codeagent-sync mark <name> --codex-only   # kararı kaydet, hiçbir şeyi değiştirme
 codeagent-sync machines                   # her makine nasıl kurulu, bu makinede ne eksik
+codeagent-sync install                    # bu makinede eksik olanı kur
 
 # Bakım
 codeagent-sync doctor                     # kurulumu, depolamayı, anahtarı ve kancaları denetle
@@ -145,7 +146,7 @@ codeagent-sync conflicts   # kenara ayrılan sürümler; çözmek için: conflic
 codeagent-sync undo        # bir değişikliği geri al; undo --list hepsini gösterir
 ```
 
-`pull` ve `push` yalnız tek yönde senkronlar. `sync`, `status`, `scan`, `conflicts`, `doctor`, `paths`, `machines` ve `auto status` `--json` ile JSON çıktı verir.
+`pull` ve `push` yalnız tek yönde senkronlar. `sync`, `status`, `scan`, `conflicts`, `doctor`, `paths`, `machines`, `install` ve `auto status` `--json` ile JSON çıktı verir.
 
 ### Otomatik senkron
 
@@ -187,7 +188,16 @@ Bir projenin kendi MCP sunucuları da karşılaştırılır: `.mcp.json` içinde
 codeagent-sync machines
 ```
 
-Claude Code, Codex ve MCP sunucularının başlattığı programların her makinede nasıl kurulduğunu — sürümleri ve her birini kuran komutu (native kurucu, npm, Homebrew, pipx, uv, pip) — ve bu makinede neyin eksik olduğunu kurulum komutuyla birlikte gösterir. Senin onayın olmadan hiçbir şey kurulmaz.
+Claude Code, Codex ve MCP sunucularının başlattığı programların her makinede nasıl kurulduğunu — sürümleri ve her birini kuran komutu (native kurucu, npm, Homebrew, pipx, uv, pip) — ve bu makinede neyin eksik olduğunu kurulum komutuyla birlikte gösterir.
+
+```bash
+codeagent-sync install                 # her komutu gösterir, çalıştırmadan önce sorar
+codeagent-sync install codeagent-kit   # yalnız bunu kurar
+codeagent-sync install --dry-run       # yalnız listeler
+codeagent-sync install --yes           # sormadan kurar
+```
+
+Eksik olanı kurar: başka bir makinede olan programları ve senkronlanan ayarları burada olduğu halde uygulaması kurulu olmayan Antigravity'yi. Claude Code, Codex, Antigravity (macOS'ta Homebrew; diğer sistemlerde indirme bağlantısı), codeagent-kit ve codeagent-sync için hazır komutlar vardır. Başka bir program için diğer makinenin kaydettiği komut yalnız düz bir paket kurulumuysa (npm, Homebrew, pipx, uv, pip) çalıştırılır ve hiçbir zaman shell üzerinden geçmez; bunun dışındakiler senin çalıştırman için gösterilir. Senin onayın olmadan hiçbir şey kurulmaz: terminal dışında `install`, `--yes` verilmedikçe yalnız listeler. Bir programı bekleyen MCP sunucularının kurulması için ardından `codeagent-sync sync` çalıştır. `doctor` ve otomatik bildirimler de aynı komutu gösterir.
 
 ---
 

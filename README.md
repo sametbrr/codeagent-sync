@@ -112,6 +112,7 @@ codeagent-sync share <name>               # share it with the other tool
 codeagent-sync unshare <name> --to claude # keep it with one tool again
 codeagent-sync mark <name> --codex-only   # record a decision, change nothing
 codeagent-sync machines                   # how each machine is set up, what this one lacks
+codeagent-sync install                    # install what this machine lacks
 
 # Maintenance
 codeagent-sync doctor                     # check setup, storage, key and hooks
@@ -145,7 +146,7 @@ codeagent-sync conflicts   # versions set aside; settle with: conflicts resolve 
 codeagent-sync undo        # take back a change; undo --list shows them all
 ```
 
-`pull` and `push` sync one direction only. `sync`, `status`, `scan`, `conflicts`, `doctor`, `paths`, `machines` and `auto status` print JSON with `--json`.
+`pull` and `push` sync one direction only. `sync`, `status`, `scan`, `conflicts`, `doctor`, `paths`, `machines`, `install` and `auto status` print JSON with `--json`.
 
 ### Sync automatically
 
@@ -187,7 +188,16 @@ A project's own MCP servers are compared too: those in its `.mcp.json` (Claude C
 codeagent-sync machines
 ```
 
-Shows how Claude Code, Codex and the programs MCP servers start are installed on each machine — versions and the command that installed each (native installer, npm, Homebrew, pipx, uv, pip) — and what this machine lacks, with the command to install it. Nothing is installed without you.
+Shows how Claude Code, Codex and the programs MCP servers start are installed on each machine — versions and the command that installed each (native installer, npm, Homebrew, pipx, uv, pip) — and what this machine lacks, with the command to install it.
+
+```bash
+codeagent-sync install                 # show each command and ask before running it
+codeagent-sync install codeagent-kit   # only this one
+codeagent-sync install --dry-run       # only list
+codeagent-sync install --yes           # without asking
+```
+
+Installs what is missing: programs another machine has, and Antigravity when its synced configuration is here but the application is not. Claude Code, Codex, Antigravity (Homebrew on macOS; a download link elsewhere), codeagent-kit and codeagent-sync have built-in commands. For any other program the command the other machine recorded runs only when it is a plain package install (npm, Homebrew, pipx, uv, pip), and never through a shell; anything else is shown for you to run. Nothing is installed without you: outside a terminal `install` only lists, unless you pass `--yes`. Run `codeagent-sync sync` afterwards so the MCP servers that waited for a program are set up. `doctor` and the automatic notices point to the same command.
 
 ---
 

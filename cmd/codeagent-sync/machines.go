@@ -50,17 +50,7 @@ func missingHere(ctx context.Context, dirs platform.Dirs) (inventory.Machine, []
 			}
 		}
 	}
-	return here, all, inventory.Compare(here, all)
-}
-
-func installHint(m inventory.Missing) string {
-	switch {
-	case m.Install != "" && m.SameKind:
-		return m.Install
-	case m.Install != "":
-		return m.Install + " (as on " + m.OnOS + ")"
-	}
-	return "install it as on " + m.On
+	return here, all, lacking(dirs, here, all)
 }
 
 func (a *app) machinesCmd() *cobra.Command {
@@ -69,7 +59,7 @@ func (a *app) machinesCmd() *cobra.Command {
 		Short: "Show how Claude Code, Codex and the MCP programs are installed on each machine",
 		Long: `Show how Claude Code, Codex and the programs MCP servers start are installed
 on each machine — versions and install commands — and what this machine
-lacks that another one has. Every machine keeps its own file in
+lacks that another one has; codeagent-sync install installs it. Every machine keeps its own file in
 ~/.codeagent-sync/machines/, which syncs; syncs refresh it twice a day.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -121,6 +111,7 @@ lacks that another one has. Every machine keeps its own file in
 				}
 				a.printf("    %-16s %s\n", m.Name, installHint(m))
 			}
+			a.info("To install what is missing: codeagent-sync install")
 			return nil
 		},
 	}
@@ -147,7 +138,7 @@ func machineFindings(ctx context.Context, dirs platform.Dirs) []finding {
 			out = append(out, finding{"machines", "ok", fmt.Sprintf("%s is %s here, %s on %s", m.Name, m.Here, m.Version, m.On)})
 			continue
 		}
-		out = append(out, finding{"machines", "warn", fmt.Sprintf("%s is on %s but not here: %s", m.Name, m.On, installHint(m))})
+		out = append(out, finding{"machines", "warn", missingText(m) + ": " + installHint(m)})
 	}
 	return out
 }
