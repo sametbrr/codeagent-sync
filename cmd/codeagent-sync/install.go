@@ -166,7 +166,7 @@ named even when no other machine has it.`,
 			own, hasOwn := ownUpdate(missing)
 			if len(args) == 0 {
 				for _, m := range missing {
-					if actionable(m) && !(hasOwn && m.Name == own.Name) {
+					if actionable(m) && (!hasOwn || m.Name != own.Name) {
 						steps = append(steps, planInstall(m))
 					}
 				}
