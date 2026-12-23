@@ -112,7 +112,7 @@ codeagent-sync share <name>               # share it with the other tool
 codeagent-sync unshare <name> --to claude # keep it with one tool again
 codeagent-sync mark <name> --codex-only   # record a decision, change nothing
 codeagent-sync machines                   # how each machine is set up, what this one lacks
-codeagent-sync install                    # install what this machine lacks
+codeagent-sync install                    # install and update what this machine lacks or has older
 
 # Maintenance
 codeagent-sync doctor                     # check setup, storage, key and hooks
@@ -188,7 +188,13 @@ A project's own MCP servers are compared too: those in its `.mcp.json` (Claude C
 codeagent-sync machines
 ```
 
-Shows how Claude Code, Codex and the programs MCP servers start are installed on each machine — versions and the command that installed each (native installer, npm, Homebrew, pipx, uv, pip) — and what this machine lacks, with the command to install it.
+Shows how everything is installed on each machine, with versions and the command that installed each (native installer, install script, npm, Homebrew, pipx, uv, pip, application):
+
+- **Providers** — Claude Code, Codex, Antigravity (the application) and its command line `agy`, Grok.
+- **CodeAgent tools** — codeagent-sync, codeagent-kit and codeagent-router, whether or not an MCP server starts them.
+- **Programs in use** — what the MCP servers of every agent and project start (and the package a runner like `npx` or `uvx` starts), and programs named like an installed skill or plugin.
+
+Below the list it says what this machine lacks and what is older here than on another machine. `sync` ends with the same in one line, `doctor` lists it, and the automatic notices tell the agent once. A machine whose file was written by an older codeagent-sync is named, since what it did not record cannot be compared.
 
 ```bash
 codeagent-sync install                 # show each command and ask before running it
@@ -197,7 +203,13 @@ codeagent-sync install --dry-run       # only list
 codeagent-sync install --yes           # without asking
 ```
 
-Installs what is missing: programs another machine has, and Antigravity when its synced configuration is here but the application is not. Claude Code, Codex, Antigravity (Homebrew on macOS; a download link elsewhere), codeagent-kit and codeagent-sync have built-in commands. For any other program the command the other machine recorded runs only when it is a plain package install (npm, Homebrew, pipx, uv, pip), and never through a shell; anything else is shown for you to run. Nothing is installed without you: outside a terminal `install` only lists, unless you pass `--yes`. Run `codeagent-sync sync` afterwards so the MCP servers that waited for a program are set up. `doctor` and the automatic notices point to the same command.
+Brings this machine level with the others, in this order:
+
+1. **Itself first.** When a newer codeagent-sync is released, or another machine runs a newer one, it updates itself and starts again as the new version.
+2. **Installs what is missing**, the way the other machine installed it when that is a plain package install (npm, Homebrew on the same system, pipx, uv, pip); such a command never goes through a shell. Otherwise the built-in command is used: Claude Code, Codex, Antigravity and `agy` (Homebrew on macOS; a download link elsewhere), codeagent-kit, codeagent-router and codeagent-sync have one. Anything else is shown for you to run.
+3. **Updates what is older here**, through the installer it was installed with on this machine: npm installs the other machine's exact version, the others their latest. A machine that is ahead is left alone; the other machine is offered the update on its side.
+
+Nothing is installed without you: outside a terminal `install` only lists, unless you pass `--yes`. After an install it checks that the program is on `PATH`. Run `codeagent-sync sync` afterwards so the MCP servers that waited for a program are set up.
 
 ---
 

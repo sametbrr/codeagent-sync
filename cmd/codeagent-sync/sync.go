@@ -16,6 +16,7 @@ import (
 	"github.com/sametbrr/codeagent-sync/internal/check"
 	"github.com/sametbrr/codeagent-sync/internal/engine"
 	"github.com/sametbrr/codeagent-sync/internal/entry"
+	"github.com/sametbrr/codeagent-sync/internal/inventory"
 	"github.com/sametbrr/codeagent-sync/internal/platform"
 	"github.com/sametbrr/codeagent-sync/internal/projects"
 )
@@ -46,6 +47,11 @@ func (a *app) syncCmd(use, short string, mode syncMode) *cobra.Command {
 			case modePush:
 				opts.Mode = engine.PushOnly
 			}
+			// Recorded before the sync, so that this sync uploads it.
+			dirs, dirsErr := platform.LocalDirs()
+			if !dryRun && dirsErr == nil {
+				recordMachine(runContext(cmd), dirs, true)
+			}
 			res, err := eng.Run(runContext(cmd), opts)
 			if errors.Is(err, engine.ErrBusy) && a.quiet {
 				return nil // a hook fired while another sync runs; that one covers it
@@ -53,17 +59,48 @@ func (a *app) syncCmd(use, short string, mode syncMode) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !dryRun {
-				if dirs, err := platform.LocalDirs(); err == nil {
-					recordMachine(runContext(cmd), dirs, false)
-				}
+			if !dryRun && dirsErr == nil {
+				recordMachine(runContext(cmd), dirs, false) // the first sync names the machine
 			}
-			return a.report(res, dryRun)
+			err = a.report(res, dryRun)
+			if dirsErr == nil {
+				a.reportLacking(dirs)
+			}
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change without changing anything")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "on this machine's first sync, also upload entries that exist only here")
 	return cmd
+}
+
+// reportLacking says after a sync what the other machines have that this
+// one lacks or has older, from the machine files as they are now.
+func (a *app) reportLacking(dirs platform.Dirs) {
+	_, name, err := newEngine(dirs, nil, nil).LastSync()
+	all, loadErr := inventory.Load(dirs.State)
+	if err != nil || loadErr != nil || name == "" {
+		return
+	}
+	var here inventory.Machine
+	for _, m := range all {
+		if m.Name == name {
+			here = m
+		}
+	}
+	if here.Name == "" {
+		return
+	}
+	var names []string
+	for _, m := range lacking(dirs, here, all) {
+		if actionable(m) {
+			names = append(names, m.Name)
+		}
+	}
+	if len(names) > 0 {
+		a.printf("%s•%s %d to install or update here to match your other machines (%s); see: codeagent-sync install\n",
+			colorYellow, colorReset, len(names), strings.Join(names, ", "))
+	}
 }
 
 func (a *app) statusCmd() *cobra.Command {

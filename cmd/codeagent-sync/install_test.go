@@ -110,7 +110,7 @@ func TestInstallByName(t *testing.T) {
 	}
 	// A failing installer is an error.
 	stubInstall(t, errors.New("exit status 1"))
-	if code, _, errOut := m.run("install", "codex", "--yes"); code != 1 || !strings.Contains(errOut, "was not installed") {
+	if code, _, errOut := m.run("install", "codex", "--yes"); code != 1 || !strings.Contains(errOut, "install failed") {
 		t.Errorf("a failing installer: exit %d, %s", code, errOut)
 	}
 }
@@ -133,5 +133,97 @@ func TestInstallOffersAntigravityForSyncedConfiguration(t *testing.T) {
 	b.write(".gemini/config/mcp_config.json", `{"mcpServers": {}}`)
 	if out := b.mustRun("install", "--dry-run"); !strings.Contains(out, "antigravity") || !strings.Contains(out, "antigravity.google/download") {
 		t.Errorf("not offered:\n%s", out)
+	}
+}
+
+func TestInstallUpdatesWhatIsOlderHere(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts as programs")
+	}
+	a, b := newSyncedPair(t)
+	script := func(dir, name, out string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho '"+out+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The first machine has the router, which no MCP server starts, in a
+	// newer version, and agy, which the second one lacks.
+	newer, older := t.TempDir(), t.TempDir()
+	script(newer, "codeagent-router", "codeagent-router 0.4.0")
+	script(newer, "agy", "agy 1.5.32")
+	script(older, "codeagent-router", "codeagent-router 0.3.0")
+	script(older, "curl", "")
+	t.Setenv("PATH", newer)
+	a.mustRun("machines") // records the machine again, with this PATH
+	a.mustRun("sync", "--yes")
+
+	t.Setenv("PATH", older)
+	b.mustRun("machines")
+	b.mustRun("sync", "--yes")
+	if out := b.mustRun("sync"); !strings.Contains(out, "2 to install or update here") || !strings.Contains(out, "codeagent-router") {
+		t.Errorf("the sync does not say what is behind:\n%s", out)
+	}
+	old := installGOOS
+	installGOOS = "linux" // agy has no command there
+	t.Cleanup(func() { installGOOS = old })
+	var got struct {
+		Install []installStep `json:"install"`
+	}
+	if err := json.Unmarshal([]byte(b.mustRun("--json", "install", "--dry-run")), &got); err != nil {
+		t.Fatal(err)
+	}
+	steps := map[string]installStep{}
+	for _, s := range got.Install {
+		steps[s.Name] = s
+	}
+	if r := steps["codeagent-router"]; r.Action != "update" || r.Here != "0.3.0" || r.Version != "0.4.0" || r.Status != "available" {
+		t.Errorf("the router: %+v", r)
+	}
+	if g := steps["agy"]; g.Action != "install" || g.Status != "manual" {
+		t.Errorf("agy: %+v", g)
+	}
+	if out := b.mustRun("doctor"); !strings.Contains(out, "codeagent-router is older here (0.3.0, 0.4.0 on") {
+		t.Errorf("doctor:\n%s", out)
+	}
+	ran := stubInstall(t, nil)
+	if out := b.mustRun("install", "--yes"); len(*ran) != 1 || !strings.Contains((*ran)[0][2], "codeagent-router/main/install.sh") || !strings.Contains(out, "Updated codeagent-router") {
+		t.Errorf("ran %v\n%s", *ran, out)
+	}
+	// The newer machine is not asked to go back.
+	t.Setenv("PATH", newer)
+	a.mustRun("sync")
+	a.mustRun("sync")
+	if out := a.mustRun("install", "--dry-run"); strings.Contains(out, "codeagent-router") {
+		t.Errorf("the newer machine:\n%s", out)
+	}
+}
+
+func TestInstallUpdatesItselfFirst(t *testing.T) {
+	m := newCLIMachine(t)
+	t.Setenv("PATH", t.TempDir())
+	oldVersion, oldRelease := version, latestRelease
+	version = "0.4.0"
+	latestRelease = func() (*GitHubRelease, error) { return &GitHubRelease{TagName: "v0.5.0"}, nil }
+	t.Cleanup(func() { version, latestRelease = oldVersion, oldRelease })
+
+	var got struct {
+		Install []installStep `json:"install"`
+	}
+	if err := json.Unmarshal([]byte(m.mustRun("--json", "install", "codex", "--dry-run")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Install) != 2 || got.Install[0].Name != "codeagent-sync" || got.Install[0].Action != "update" || got.Install[0].Version != "0.5.0" {
+		t.Errorf("its own update is not first: %+v", got.Install)
+	}
+	// The run that follows the update does not update again.
+	t.Setenv(reexecEnv, "1")
+	if out := m.mustRun("install", "--dry-run"); strings.Contains(out, "codeagent-sync") {
+		t.Errorf("after the update:\n%s", out)
+	}
+	t.Setenv(reexecEnv, "")
+	latestRelease = func() (*GitHubRelease, error) { return &GitHubRelease{TagName: "v0.4.0"}, nil }
+	if out := m.mustRun("install", "--dry-run"); strings.Contains(out, "codeagent-sync") {
+		t.Errorf("already the latest:\n%s", out)
 	}
 }

@@ -81,18 +81,24 @@ func gatherNotice(s *sharing, eng *engine.Engine, res *engine.Result, syncErr er
 		}
 		if here.Name != "" {
 			for _, m := range lacking(s.dirs, here, all) {
-				if m.Here != "" {
+				if !actionable(m) {
 					continue
 				}
+				id := "missing:" + m.Name
 				text := "The configuration of " + m.Name + " is synced to this machine but it is not installed here."
-				if m.On != "" {
+				switch {
+				case m.Here != "":
+					// Told again for every newer version.
+					id = "older:" + m.Name + ":" + m.Version
+					text = fmt.Sprintf("%s is %s on this machine and %s on the machine %s.", m.Name, m.Here, m.Version, m.On)
+				case m.On != "":
 					text = fmt.Sprintf("%s is installed on the machine %s but not here.", m.Name, m.On)
 				}
-				how := " To install it: " + installHint(m)
+				how := " To get it: " + installHint(m)
 				if step := planInstall(m); step.Status == "available" {
-					how = fmt.Sprintf(" To install it (runs: %s): codeagent-sync install %s --yes", step.Command, m.Name)
+					how = fmt.Sprintf(" To %s it (runs: %s): codeagent-sync install %s --yes", step.Action, step.Command, m.Name)
 				}
-				items = append(items, noticeItem{ID: "missing:" + m.Name, Text: text + how})
+				items = append(items, noticeItem{ID: id, Text: text + how})
 			}
 		}
 	}

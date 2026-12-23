@@ -112,7 +112,7 @@ codeagent-sync share <name>               # diğer araçla paylaş
 codeagent-sync unshare <name> --to claude # yeniden tek araçta tut
 codeagent-sync mark <name> --codex-only   # kararı kaydet, hiçbir şeyi değiştirme
 codeagent-sync machines                   # her makine nasıl kurulu, bu makinede ne eksik
-codeagent-sync install                    # bu makinede eksik olanı kur
+codeagent-sync install                    # bu makinede eksik ya da eski olanı kur, güncelle
 
 # Bakım
 codeagent-sync doctor                     # kurulumu, depolamayı, anahtarı ve kancaları denetle
@@ -188,16 +188,28 @@ Bir projenin kendi MCP sunucuları da karşılaştırılır: `.mcp.json` içinde
 codeagent-sync machines
 ```
 
-Claude Code, Codex ve MCP sunucularının başlattığı programların her makinede nasıl kurulduğunu — sürümleri ve her birini kuran komutu (native kurucu, npm, Homebrew, pipx, uv, pip) — ve bu makinede neyin eksik olduğunu kurulum komutuyla birlikte gösterir.
+Her şeyin her makinede nasıl kurulduğunu, sürümüyle ve onu kuran komutla (native kurucu, kurulum betiği, npm, Homebrew, pipx, uv, pip, uygulama) gösterir:
+
+- **Sağlayıcılar** — Claude Code, Codex, Antigravity (uygulama) ve komut satırı `agy`, Grok.
+- **CodeAgent araçları** — codeagent-sync, codeagent-kit ve codeagent-router; bir MCP sunucusu başlatsa da başlatmasa da.
+- **Kullanılan programlar** — her ajanın ve projenin MCP sunucularının başlattıkları (ve `npx`, `uvx` gibi bir çalıştırıcının başlattığı paket) ile kurulu bir skill ya da eklentiyle aynı adı taşıyan programlar.
+
+Listenin altında bu makinede neyin eksik, neyin başka bir makineye göre eski olduğunu söyler. `sync` aynısını tek satırla bitirir, `doctor` listeler, otomatik bildirimler ajana bir kez iletir. Dosyası eski bir codeagent-sync ile yazılmış makine adıyla belirtilir; kaydetmediği şey karşılaştırılamaz.
 
 ```bash
 codeagent-sync install                 # her komutu gösterir, çalıştırmadan önce sorar
-codeagent-sync install codeagent-kit   # yalnız bunu kurar
+codeagent-sync install codeagent-kit   # yalnız bunu
 codeagent-sync install --dry-run       # yalnız listeler
-codeagent-sync install --yes           # sormadan kurar
+codeagent-sync install --yes           # sormadan
 ```
 
-Eksik olanı kurar: başka bir makinede olan programları ve senkronlanan ayarları burada olduğu halde uygulaması kurulu olmayan Antigravity'yi. Claude Code, Codex, Antigravity (macOS'ta Homebrew; diğer sistemlerde indirme bağlantısı), codeagent-kit ve codeagent-sync için hazır komutlar vardır. Başka bir program için diğer makinenin kaydettiği komut yalnız düz bir paket kurulumuysa (npm, Homebrew, pipx, uv, pip) çalıştırılır ve hiçbir zaman shell üzerinden geçmez; bunun dışındakiler senin çalıştırman için gösterilir. Senin onayın olmadan hiçbir şey kurulmaz: terminal dışında `install`, `--yes` verilmedikçe yalnız listeler. Bir programı bekleyen MCP sunucularının kurulması için ardından `codeagent-sync sync` çalıştır. `doctor` ve otomatik bildirimler de aynı komutu gösterir.
+Bu makineyi diğerleriyle şu sırayla eşitler:
+
+1. **Önce kendisi.** Daha yeni bir codeagent-sync yayınlanmışsa ya da başka bir makine daha yenisini çalıştırıyorsa kendini günceller ve yeni sürüm olarak baştan başlar.
+2. **Eksik olanı kurar**; diğer makinenin kurduğu yöntem düz bir paket kurulumuysa (npm, aynı sistemde Homebrew, pipx, uv, pip) aynı yöntemle. Böyle bir komut hiçbir zaman shell üzerinden geçmez. Değilse hazır komut kullanılır: Claude Code, Codex, Antigravity ve `agy` (macOS'ta Homebrew; diğer sistemlerde indirme bağlantısı), codeagent-kit, codeagent-router ve codeagent-sync için vardır. Bunun dışındakiler senin çalıştırman için gösterilir.
+3. **Burada eski olanı günceller**; programın bu makinede kurulduğu kurucuyla: npm diğer makinedeki sürümün aynısını, diğerleri en son sürümü kurar. İleride olan makineye dokunulmaz; güncelleme diğer makineye kendi tarafında önerilir.
+
+Senin onayın olmadan hiçbir şey kurulmaz: terminal dışında `install`, `--yes` verilmedikçe yalnız listeler. Kurulumdan sonra programın `PATH` üzerinde olduğunu denetler. Bir programı bekleyen MCP sunucularının kurulması için ardından `codeagent-sync sync` çalıştır.
 
 ---
 

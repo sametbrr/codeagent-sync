@@ -20,14 +20,14 @@ import (
 const machineRefresh = 12 * time.Hour
 
 // recordMachine writes this machine's file: always when force, otherwise
-// when it is older than machineRefresh. It needs the machine's name, which
+// when it is older than machineRefresh or was written by an older version. It needs the machine's name, which
 // the first sync gives it.
 func recordMachine(ctx context.Context, dirs platform.Dirs, force bool) (inventory.Machine, bool) {
 	_, name, err := newEngine(dirs, nil, nil).LastSync()
 	if err != nil || name == "" {
 		return inventory.Machine{}, false
 	}
-	if !force && inventory.Age(dirs.State, name) < machineRefresh {
+	if !force && inventory.Age(dirs.State, name) < machineRefresh && inventory.Current(dirs.State, name) {
 		return inventory.Machine{}, false
 	}
 	m := inventory.Collect(ctx, dirs, name, version)
@@ -56,9 +56,11 @@ func missingHere(ctx context.Context, dirs platform.Dirs) (inventory.Machine, []
 func (a *app) machinesCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "machines",
-		Short: "Show how Claude Code, Codex and the MCP programs are installed on each machine",
-		Long: `Show how Claude Code, Codex and the programs MCP servers start are installed
-on each machine — versions and install commands — and what this machine
+		Short: "Show how the providers, CodeAgent tools and MCP programs are installed on each machine",
+		Long: `Show how the providers (Claude Code, Codex, Antigravity and its command line
+agy, Grok), the CodeAgent tools (sync, kit, router) and the programs that
+MCP servers, skills and plugins use are installed on each machine —
+versions and install commands — and what this machine lacks or has older
 lacks that another one has; codeagent-sync install installs it. Every machine keeps its own file in
 ~/.codeagent-sync/machines/, which syncs; syncs refresh it twice a day.`,
 		Args: cobra.NoArgs,
@@ -91,8 +93,11 @@ lacks that another one has; codeagent-sync install installs it. Every machine ke
 						state = strings.TrimSpace(state + " via " + p.Installer)
 					}
 					uses := ""
+					if len(p.Runs) > 0 {
+						uses = colorDim + " running " + strings.Join(p.Runs, ", ") + colorReset
+					}
 					if len(p.For) > 0 {
-						uses = colorDim + " for " + strings.Join(p.For, ", ") + colorReset
+						uses += colorDim + " for " + strings.Join(p.For, ", ") + colorReset
 					}
 					a.printf("    %-16s %s%s\n", p.Name, strings.TrimSpace(state+uses), "")
 				}
@@ -101,17 +106,30 @@ lacks that another one has; codeagent-sync install installs it. Every machine ke
 				if len(all) > 1 {
 					a.success("This machine has everything the others have.")
 				}
+				for _, w := range outdatedFiles(here, all) {
+					a.warn("%s", w)
+				}
 				return nil
 			}
 			a.printf("\n%sMissing or different here:%s\n", colorBold, colorReset)
+			todo := false
 			for _, m := range missing {
-				if m.Here != "" {
-					a.printf("    %-16s %s here, %s on %s\n", m.Name, m.Here, m.Version, m.On)
-					continue
+				todo = todo || actionable(m)
+				switch {
+				case m.Here == "":
+					a.printf("    %-16s %s\n", m.Name, installHint(m))
+				case m.Newer:
+					a.printf("    %-16s %s here, %s on %s: %s\n", m.Name, m.Here, m.Version, m.On, installHint(m))
+				default:
+					a.printf("    %-16s %s here, %s on %s (newer here)\n", m.Name, m.Here, m.Version, m.On)
 				}
-				a.printf("    %-16s %s\n", m.Name, installHint(m))
 			}
-			a.info("To install what is missing: codeagent-sync install")
+			if todo {
+				a.info("To install and update them: codeagent-sync install")
+			}
+			for _, w := range outdatedFiles(here, all) {
+				a.warn("%s", w)
+			}
 			return nil
 		},
 	}
@@ -119,7 +137,7 @@ lacks that another one has; codeagent-sync install installs it. Every machine ke
 
 // machineFindings reports for doctor what this machine lacks.
 func machineFindings(ctx context.Context, dirs platform.Dirs) []finding {
-	here, _, missing := missingHere(ctx, dirs)
+	here, all, missing := missingHere(ctx, dirs)
 	var out []finding
 	for _, p := range here.Programs {
 		for _, route := range p.For {
@@ -133,14 +151,69 @@ func machineFindings(ctx context.Context, dirs platform.Dirs) []finding {
 			out = append(out, finding{"gateway", state, strings.TrimPrefix(route, "gateway:") + ": " + msg + " (" + p.Name + ")"})
 		}
 	}
-	for _, m := range missing {
-		if m.Here != "" {
-			out = append(out, finding{"machines", "ok", fmt.Sprintf("%s is %s here, %s on %s", m.Name, m.Here, m.Version, m.On)})
-			continue
+	for _, t := range here.Tools {
+		switch {
+		case t.Name == "claude" || t.Name == "codex": // checked with their settings
+		case !t.Found:
+			out = append(out, finding{"tools", "ok", t.Name + " is not installed here"})
+		default:
+			how := strings.TrimSpace(t.Version + " via " + t.Installer)
+			if t.Installer == "" {
+				how = strings.TrimSpace(t.Version + " at " + t.Path)
+			}
+			out = append(out, finding{"tools", "ok", t.Name + " " + how})
 		}
-		out = append(out, finding{"machines", "warn", missingText(m) + ": " + installHint(m)})
+	}
+	for _, m := range missing {
+		switch {
+		case m.Here == "":
+			out = append(out, finding{"machines", "warn", missingText(m) + ": " + installHint(m)})
+		case m.Newer:
+			out = append(out, finding{"machines", "warn", fmt.Sprintf("%s is older here (%s, %s on %s): %s", m.Name, m.Here, m.Version, m.On, installHint(m))})
+		default:
+			out = append(out, finding{"machines", "ok", fmt.Sprintf("%s is %s here, %s on %s", m.Name, m.Here, m.Version, m.On)})
+		}
+	}
+	for _, w := range outdatedFiles(here, all) {
+		out = append(out, finding{"machines", "warn", w})
 	}
 	return out
+}
+
+// outdatedFiles names the machines whose file was written by an older
+// codeagent-sync, which records less: what they have that it did not
+// record cannot be compared.
+func outdatedFiles(here inventory.Machine, all []inventory.Machine) []string {
+	var out []string
+	for _, m := range all {
+		if m.Name != here.Name && m.Schema < inventory.Schema {
+			out = append(out, fmt.Sprintf("%s was last recorded by codeagent-sync %s, which does not record every provider and tool; update it there (codeagent-sync update) and sync both machines", m.Name, m.CodeagentSync))
+		}
+	}
+	return out
+}
+
+// heldHint tells what a held MCP server waits for, from what the other
+// machines recorded about the program it starts.
+func heldHint(here inventory.Machine, all []inventory.Machine, item string) string {
+	name := item[strings.LastIndex(item, ".")+1:]
+	for _, m := range all {
+		if m.Name == here.Name {
+			continue
+		}
+		for _, p := range append(append([]inventory.Program{}, m.Tools...), m.Programs...) {
+			for _, use := range p.For {
+				if use[strings.Index(use, ":")+1:] != name {
+					continue
+				}
+				if i := strings.Index(p.Path, ".app/"); i > 0 {
+					return name + " needs the application " + filepath.Base(p.Path[:i+4])
+				}
+				return name + " needs " + p.Name + ": " + installHint(inventory.Missing{Program: p, On: m.Name, OnOS: m.OS, SameKind: m.OS == here.OS})
+			}
+		}
+	}
+	return ""
 }
 
 // gatewayPrograms checks executable availability without starting arbitrary

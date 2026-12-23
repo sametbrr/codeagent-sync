@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -166,8 +167,19 @@ func (a *app) doctor(ctx context.Context) []finding {
 		add("conflicts", "ok", "none")
 	}
 	if held, err := eng.Held(); err == nil {
+		here, all, _ := missingHere(ctx, dirs)
 		for key, items := range held {
-			add("held", "warn", "%s: %s not used here, as their command is not installed", displayPath(key), strings.Join(items, ", "))
+			detail := fmt.Sprintf("%s: %s not used here, as their command is not installed", displayPath(key), strings.Join(items, ", "))
+			var hints []string
+			for _, item := range items {
+				if h := heldHint(here, all, item); h != "" && !slices.Contains(hints, h) {
+					hints = append(hints, h)
+				}
+			}
+			if len(hints) > 0 {
+				detail += " (" + strings.Join(hints, "; ") + ")"
+			}
+			add("held", "warn", "%s", detail)
 		}
 	}
 

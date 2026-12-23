@@ -23,14 +23,21 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sametbrr/codeagent-sync/internal/platform"
+	"github.com/sametbrr/codeagent-sync/internal/projects"
+	"github.com/sametbrr/codeagent-sync/internal/util"
 )
 
 // Dir is the directory of the machine files, inside the state directory.
 const Dir = "machines"
 
+// Schema is the version of the machine file: 2 added the providers and
+// CodeAgent tools that no MCP server starts, and the versions of programs.
+const Schema = 2
+
 // Machine is what one machine has.
 type Machine struct {
 	Name          string    `yaml:"machine" json:"machine"`
+	Schema        int       `yaml:"schema,omitempty" json:"schema,omitempty"`
 	OS            string    `yaml:"os" json:"os"`
 	Arch          string    `yaml:"arch" json:"arch"`
 	Updated       time.Time `yaml:"updated" json:"updated"`
@@ -48,25 +55,47 @@ type Program struct {
 	Found     bool     `yaml:"found" json:"found"`
 	Installer string   `yaml:"installer,omitempty" json:"installer,omitempty"` // native, npm, brew, brew-cask, pipx, uv, app
 	Install   string   `yaml:"install,omitempty" json:"install,omitempty"`     // the command that installs it
-	For       []string `yaml:"for,omitempty" json:"for,omitempty"`             // the MCP servers that start it
+	For       []string `yaml:"for,omitempty" json:"for,omitempty"`             // the MCP servers, skills and plugins that use it
+	Runs      []string `yaml:"runs,omitempty" json:"runs,omitempty"`           // the packages a runner (npx, uvx) starts
 }
+
+// Tools are the providers and the CodeAgent tools: every machine records
+// whether and how each is installed, whatever uses them. antigravity is the
+// application, agy its command line.
+var Tools = []string{"claude", "codex", "antigravity", "agy", "grok", "codeagent-sync", "codeagent-kit", "codeagent-router"}
+
+const semver = `(\d+\.\d+\.\d+)`
 
 // Collect describes this machine.
 func Collect(ctx context.Context, d platform.Dirs, name, version string) Machine {
-	m := Machine{Name: name, OS: runtime.GOOS, Arch: runtime.GOARCH, Updated: time.Now().UTC(), CodeagentSync: version}
-	for _, t := range []struct{ name, versionPattern string }{
-		{"claude", `(\d+\.\d+\.\d+)`},
-		{"codex", `(\d+\.\d+\.\d+)`},
-	} {
-		p := locate(t.name)
-		if p.Found {
-			p.Version = runVersion(ctx, p.Path, t.versionPattern)
-		}
-		m.Tools = append(m.Tools, p)
+	m := Machine{Name: name, Schema: Schema, OS: runtime.GOOS, Arch: runtime.GOARCH, Updated: time.Now().UTC(), CodeagentSync: version}
+	at := map[string]int{}
+	for _, t := range Tools {
+		at[t] = len(m.Tools)
+		m.Tools = append(m.Tools, Find(ctx, t, d.Home))
 	}
-	m.Tools = append(m.Tools, locateAntigravity(d.Home))
-	m.Programs = mcpPrograms(d)
+	for _, p := range usedPrograms(d) {
+		if i, ok := at[p.Name]; ok {
+			m.Tools[i].For = p.For
+			continue
+		}
+		m.Programs = append(m.Programs, p)
+	}
 	return m
+}
+
+// Find tells whether and how a tool is installed here, and its version.
+func Find(ctx context.Context, name, home string) Program {
+	if name == "antigravity" {
+		return locateAntigravity(home)
+	}
+	p := locate(name)
+	if p.Found {
+		if v := runVersion(ctx, p.Path, semver); v != "" {
+			p.Version = v
+		}
+	}
+	return p
 }
 
 // locate finds a program by name or path and tells how it was installed.
@@ -89,6 +118,7 @@ func locate(nameOrPath string) Program {
 		real = r
 	}
 	p.Installer, p.Install = installer(p.Name, filepath.ToSlash(real))
+	p.Version = pathVersion(filepath.ToSlash(real))
 	return p
 }
 
@@ -126,7 +156,32 @@ func installer(name, real string) (kind, command string) {
 		// usually the program's own.
 		return "pip", "python3 -m pip install --user " + name
 	}
+	if text := recipeText(recipes, name, runtime.GOOS); strings.Contains(text, "|") {
+		return "script", text // its own install script
+	}
 	return "", ""
+}
+
+var (
+	brewVersion = regexp.MustCompile(`/(?:Cellar|Caskroom)/[^/]+/([0-9][^/,]*)`)
+	nodePackage = regexp.MustCompile(`^(.*/node_modules/(?:@[^/]+/)?[^/]+)/`)
+)
+
+// pathVersion reads a program's version from where it lives, without
+// starting it: Homebrew keeps it in the path, npm in package.json.
+func pathVersion(real string) string {
+	if m := brewVersion.FindStringSubmatch(real); m != nil {
+		return m[1]
+	}
+	if m := nodePackage.FindStringSubmatch(real); m != nil {
+		var pkg struct {
+			Version string `json:"version"`
+		}
+		if data, err := os.ReadFile(filepath.Join(filepath.FromSlash(m[1]), "package.json")); err == nil && json.Unmarshal(data, &pkg) == nil {
+			return pkg.Version
+		}
+	}
+	return ""
 }
 
 // isPythonScript reports whether a program starts with a python shebang.
@@ -158,48 +213,127 @@ func runVersion(ctx context.Context, path, pattern string) string {
 	return ""
 }
 
-// mcpPrograms lists the programs the MCP servers of both tools start.
-func mcpPrograms(d platform.Dirs) []Program {
-	uses := map[string][]string{} // command -> servers
-	if data, err := os.ReadFile(d.ClaudeJSON); err == nil {
-		var doc struct {
-			MCP map[string]struct {
-				Command string `json:"command"`
-			} `json:"mcpServers"`
-		}
-		if json.Unmarshal(data, &doc) == nil {
-			for name, s := range doc.MCP {
-				if s.Command != "" {
-					uses[s.Command] = append(uses[s.Command], "claude:"+name)
+// server is what an MCP server starts.
+type server struct {
+	Command string   `json:"command" toml:"command"`
+	Args    []string `json:"args" toml:"args"`
+}
+
+func jsonServers(path string) map[string]server {
+	var doc struct {
+		MCP map[string]server `json:"mcpServers"`
+	}
+	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &doc) == nil {
+		return doc.MCP
+	}
+	return nil
+}
+
+func tomlServers(path string) map[string]server {
+	var doc struct {
+		MCP map[string]server `toml:"mcp_servers"`
+	}
+	if data, err := os.ReadFile(path); err == nil && toml.Unmarshal(data, &doc) == nil {
+		return doc.MCP
+	}
+	return nil
+}
+
+// runners start a package named in their arguments.
+var runners = map[string]bool{"npx": true, "bunx": true, "pnpx": true, "uvx": true}
+
+// usedPrograms lists the programs the MCP servers of every agent and of the
+// projects start, and the programs named like an installed skill or plugin.
+func usedPrograms(d platform.Dirs) []Program {
+	uses := map[string][]string{} // command -> what uses it
+	runs := map[string][]string{} // command -> packages
+	add := func(label string, servers map[string]server) {
+		for name, s := range servers {
+			if s.Command == "" {
+				continue
+			}
+			uses[s.Command] = append(uses[s.Command], label+":"+name)
+			if runners[strings.TrimSuffix(filepath.Base(s.Command), ".cmd")] {
+				for _, arg := range s.Args {
+					if !strings.HasPrefix(arg, "-") {
+						runs[s.Command] = append(runs[s.Command], arg)
+						break
+					}
 				}
 			}
 		}
 	}
-	if data, err := os.ReadFile(filepath.Join(d.Codex, "config.toml")); err == nil {
-		var doc struct {
-			MCP map[string]struct {
-				Command string `toml:"command"`
-			} `toml:"mcp_servers"`
-		}
-		if toml.Unmarshal(data, &doc) == nil {
-			for name, s := range doc.MCP {
-				if s.Command != "" {
-					uses[s.Command] = append(uses[s.Command], "codex:"+name)
-				}
-			}
-		}
+	add("claude", jsonServers(d.ClaudeJSON))
+	add("codex", tomlServers(filepath.Join(d.Codex, "config.toml")))
+	add("antigravity", jsonServers(filepath.Join(d.Home, ".gemini", "config", "mcp_config.json")))
+	add("grok", tomlServers(filepath.Join(d.Home, ".grok", "config.toml")))
+	found, _ := projects.Discover(d)
+	for _, p := range found {
+		add("project", jsonServers(filepath.Join(p.Dir, ".mcp.json")))
+		add("project", tomlServers(filepath.Join(p.Dir, ".codex", "config.toml")))
 	}
+
 	var out []Program
-	for command, servers := range uses {
+	named := map[string]bool{}
+	for command, users := range uses {
 		if !filepath.IsAbs(command) && strings.ContainsAny(command, `/\`) {
 			continue // relative to a working directory: part of an app
 		}
 		p := locate(command)
-		sort.Strings(servers)
-		p.For = servers
+		p.For = uniqueSorted(users)
+		p.Runs = uniqueSorted(runs[command])
+		named[p.Name] = true
 		out = append(out, p)
 	}
+	// A skill or plugin named like a program on PATH works with it
+	// (notebooklm, crypt-sync): the other machines need that program too.
+	for name, label := range skillNames(d) {
+		if named[name] {
+			continue
+		}
+		if p := locate(name); p.Found {
+			p.For = []string{label + ":" + name}
+			out = append(out, p)
+		}
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func uniqueSorted(in []string) []string {
+	sort.Strings(in)
+	var out []string
+	for i, v := range in {
+		if i == 0 || v != in[i-1] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+var plainName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+
+// skillNames returns the installed skills and plugins by name.
+func skillNames(d platform.Dirs) map[string]string {
+	out := map[string]string{}
+	var doc struct {
+		Plugins map[string]json.RawMessage `json:"plugins"`
+	}
+	if data, err := os.ReadFile(filepath.Join(d.Claude, "plugins", "installed_plugins.json")); err == nil && json.Unmarshal(data, &doc) == nil {
+		for id := range doc.Plugins {
+			if name, _, _ := strings.Cut(id, "@"); plainName.MatchString(name) {
+				out[name] = "plugin"
+			}
+		}
+	}
+	for _, dir := range []string{filepath.Join(d.Agents, "skills"), filepath.Join(d.Claude, "skills")} {
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if plainName.MatchString(e.Name()) {
+				out[e.Name()] = "skill"
+			}
+		}
+	}
 	return out
 }
 
@@ -232,6 +366,13 @@ func Age(stateDir, machine string) time.Duration {
 	return time.Since(fi.ModTime())
 }
 
+// Current reports whether a machine's file was written in this Schema.
+func Current(stateDir, machine string) bool {
+	data, err := os.ReadFile(filepath.Join(stateDir, Dir, FileName(machine)))
+	var m Machine
+	return err == nil && yaml.Unmarshal(data, &m) == nil && m.Schema >= Schema
+}
+
 // Load reads every machine's file.
 func Load(stateDir string) ([]Machine, error) {
 	entries, err := os.ReadDir(filepath.Join(stateDir, Dir))
@@ -252,22 +393,38 @@ func Load(stateDir string) ([]Machine, error) {
 		}
 		var m Machine
 		if yaml.Unmarshal(data, &m) == nil && m.Name != "" {
-			out = append(out, m)
+			out = append(out, withOwnVersion(m))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
+// withOwnVersion gives a file written before Schema 2 its codeagent-sync
+// tool entry, from the version in its header.
+func withOwnVersion(m Machine) Machine {
+	for _, t := range m.Tools {
+		if t.Name == "codeagent-sync" {
+			return m
+		}
+	}
+	if m.CodeagentSync != "" {
+		m.Tools = append(m.Tools, Program{Name: "codeagent-sync", Version: m.CodeagentSync, Found: true})
+	}
+	return m
+}
+
 // Missing is something another machine has that this one lacks, or has in
 // another version.
 type Missing struct {
 	Program
-	On       string `json:"on"`             // the machine that has it
-	OnOS     string `json:"on_os"`          // its system
-	Here     string `json:"here,omitempty"` // this machine's version, when only the version differs
-	SameKind bool   `json:"same_os"`        // the install command fits this system
-	Tool     bool   `json:"tool"`           // an agent tool, not an MCP program
+	On       string  `json:"on"`             // the machine that has it
+	OnOS     string  `json:"on_os"`          // its system
+	Here     string  `json:"here,omitempty"` // this machine's version, when only the version differs
+	Newer    bool    `json:"newer"`          // the other machine's version is the newer one
+	SameKind bool    `json:"same_os"`        // the install command fits this system
+	Tool     bool    `json:"tool"`           // a provider or CodeAgent tool, not a program something uses
+	Mine     Program `json:"-"`              // this machine's, when only the version differs
 }
 
 // onPath reports whether a program can be started here by its name; tests
@@ -277,9 +434,10 @@ var onPath = func(name string) bool {
 	return err == nil
 }
 
-// Compare lists what the other machines have that this one lacks, and the
-// agent tools whose version differs. A program this machine has but does
-// not use for an MCP server is not lacking.
+// Compare lists what the other machines have that this one lacks, and what
+// this machine has in another version; of several machines the one with the
+// newest version counts. A program this machine has but nothing here uses is
+// not lacking.
 func Compare(here Machine, others []Machine) []Missing {
 	have := map[string]Program{}
 	for _, p := range append(append([]Program{}, here.Tools...), here.Programs...) {
@@ -287,31 +445,46 @@ func Compare(here Machine, others []Machine) []Missing {
 			have[p.Name] = p
 		}
 	}
-	seen := map[string]bool{}
-	var out []Missing
+	best := map[string]*Missing{}
+	var order []string
 	for _, m := range others {
 		if m.Name == here.Name {
 			continue
 		}
 		for i, list := range [][]Program{m.Tools, m.Programs} {
 			for _, p := range list {
-				if !p.Found || seen[p.Name] {
+				if !p.Found {
 					continue
 				}
-				mine, ok := have[p.Name]
+				cur, ok := best[p.Name]
 				switch {
 				case !ok:
-					if onPath(p.Name) {
-						continue
-					}
-				case i == 0 && p.Version != "" && mine.Version != "" && p.Version != mine.Version:
-				default:
-					continue
+					order = append(order, p.Name)
+					best[p.Name] = &Missing{Program: p, On: m.Name, OnOS: m.OS, SameKind: m.OS == here.OS, Tool: i == 0}
+				case p.Version != "" && (cur.Version == "" || util.CompareVersions(p.Version, cur.Version) > 0):
+					tool := cur.Tool || i == 0
+					*cur = Missing{Program: p, On: m.Name, OnOS: m.OS, SameKind: m.OS == here.OS, Tool: tool}
+				case cur.Install == "" && p.Install != "" && m.Name == cur.On:
+					cur.Install, cur.Installer = p.Install, p.Installer
 				}
-				seen[p.Name] = true
-				out = append(out, Missing{Program: p, On: m.Name, OnOS: m.OS, Here: mine.Version, SameKind: m.OS == here.OS, Tool: i == 0})
 			}
 		}
+	}
+	var out []Missing
+	for _, name := range order {
+		m := *best[name]
+		mine, ok := have[name]
+		switch {
+		case !ok && onPath(name):
+			continue
+		case !ok:
+		case m.Version != "" && mine.Version != "" && m.Version != mine.Version:
+			m.Here, m.Mine = mine.Version, mine
+			m.Newer = util.CompareVersions(m.Version, mine.Version) > 0
+		default:
+			continue
+		}
+		out = append(out, m)
 	}
 	return out
 }

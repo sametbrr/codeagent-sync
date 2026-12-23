@@ -49,32 +49,8 @@ func (a *app) updateCmd() *cobra.Command {
 				return nil
 			}
 
-			assetName := util.GetBinaryName(latest)
-			var downloadURL string
-			for _, asset := range release.Assets {
-				if asset.Name == assetName {
-					downloadURL = asset.BrowserDownloadURL
-				}
-			}
-			if downloadURL == "" {
-				return fmt.Errorf("the release has no binary for %s/%s", runtime.GOOS, runtime.GOARCH)
-			}
-			newBinary, err := downloadBinary(downloadURL)
-			if err != nil {
-				return fmt.Errorf("download the update: %w", err)
-			}
-			if err := verifyChecksum(release, assetName, newBinary); err != nil {
-				return fmt.Errorf("refusing to install the update: %w", err)
-			}
-			execPath, err := os.Executable()
-			if err != nil {
+			if err := selfUpdate(release); err != nil {
 				return err
-			}
-			if execPath, err = filepath.EvalSymlinks(execPath); err != nil {
-				return err
-			}
-			if err := replaceBinary(execPath, newBinary); err != nil {
-				return fmt.Errorf("install the update: %w", err)
 			}
 			a.success("Updated to v%s.", latest)
 			return nil
@@ -82,6 +58,40 @@ func (a *app) updateCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&checkOnly, "check", false, "only check for a newer release")
 	return cmd
+}
+
+// selfUpdate replaces this program with a release's binary for this
+// system, after checking it against the release's checksums.
+func selfUpdate(release *GitHubRelease) error {
+	latest := strings.TrimPrefix(release.TagName, "v")
+	assetName := util.GetBinaryName(latest)
+	var downloadURL string
+	for _, asset := range release.Assets {
+		if asset.Name == assetName {
+			downloadURL = asset.BrowserDownloadURL
+		}
+	}
+	if downloadURL == "" {
+		return fmt.Errorf("the release has no binary for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	newBinary, err := downloadBinary(downloadURL)
+	if err != nil {
+		return fmt.Errorf("download the update: %w", err)
+	}
+	if err := verifyChecksum(release, assetName, newBinary); err != nil {
+		return fmt.Errorf("refusing to install the update: %w", err)
+	}
+	execPath, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if execPath, err = filepath.EvalSymlinks(execPath); err != nil {
+		return err
+	}
+	if err := replaceBinary(execPath, newBinary); err != nil {
+		return fmt.Errorf("install the update: %w", err)
+	}
+	return nil
 }
 
 func getLatestRelease() (*GitHubRelease, error) {
